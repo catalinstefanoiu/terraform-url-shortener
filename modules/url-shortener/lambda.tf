@@ -6,10 +6,10 @@ locals {
 
 # Zip the bundled code. Run `npm run build` in app/ first, so dist/index.js exists.
 data "archive_file" "lambda" {
-  type             = "zip"                              # archive format
-  source_file      = "${path.module}/app/dist/index.js" # the single file built by esbuild
-  output_file_mode = "0666"                             # same file mode on Windows and Linux -> same hash
-  output_path      = "${path.module}/build/lambda.zip"  # where the zip is written (git-ignored)
+  type             = "zip"                  # archive format
+  source_file      = var.lambda_source_file # the single file built by esbuild (path passed by the root module)
+  output_file_mode = "0666"                 # same file mode on Windows and Linux -> same hash
+  output_path      = var.lambda_zip_file    # where the zip is written (git-ignored build/ folder)
 }
 
 # Created by Terraform (not by Lambda) so logs expire and the group is managed as code.

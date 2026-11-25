@@ -203,6 +203,11 @@ var.aws_region ─► provider region ──────────────
 | Constrângeri de versiune (`~>`) | https://developer.hashicorp.com/terraform/language/expressions/version-constraints |
 | Data sources (limbaj) | https://developer.hashicorp.com/terraform/language/data-sources |
 | `TF_LOG` (debugging) | https://developer.hashicorp.com/terraform/internals/debugging |
+| Module: root și child (secțiunea Hierarchy) | https://developer.hashicorp.com/terraform/language/modules |
+| Blocul `module` (`source`, argumente) | https://developer.hashicorp.com/terraform/language/block/module |
+| `path.module` / `path.root` (secțiunea Filesystem and Workspace Info) | https://developer.hashicorp.com/terraform/language/expressions/references |
+| Blocul `moved` (refactoring) | https://developer.hashicorp.com/terraform/language/modules/develop/refactoring |
+| Output-urile unui child module (`module.<NUME>.<OUTPUT>`) | https://developer.hashicorp.com/terraform/language/values/outputs |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -236,6 +241,33 @@ Terraform lucrează cu trei piese:
 
 - Terraform citește **toate** fișierele `.tf` din folder și le tratează ca pe unul singur. Numele fișierelor sunt doar o convenție, pentru oameni.
 - Convenția uzuală: `versions.tf`, `providers.tf`, `variables.tf`, `locals.tf`, `main.tf`, `outputs.tf`.
+
+### Module (etapa 6)
+
+```
+rădăcina proiectului = ROOT MODULE        modules/url-shortener/ = CHILD MODULE
+  main.tf:   module "app" { ... }  ──────►  variables.tf  (ușa de INTRARE)
+             project_name = ...             dynamodb.tf, lambda.tf, ... (private)
+  outputs.tf: module.app.table_name ◄────  outputs.tf    (ușa de IEȘIRE)
+  moved.tf:  adresă veche → adresă nouă
+```
+
+- **Modul** = un folder cu fișiere `.tf`. Orice proiect Terraform e deja un modul.
+- **Root module** = folderul în care rulezi `terraform plan/apply`. La noi: rădăcina proiectului. Doar el are `backend.tf` și `providers.tf`.
+- **Child module** = un folder chemat dintr-un bloc `module "<nume>" { source = "./..." }`. La noi: `modules/url-shortener`, chemat cu numele `app`.
+- `source` = unde stă codul modulului: un folder local (`./...`) sau o sursă din Registry/Git.
+- **Cele două uși**: modulul primește valori **doar** prin variabilele lui (`variables.tf`) și dă valori **doar** prin output-urile lui (`outputs.tf`). Restul e privat: rădăcina nu poate scrie `aws_dynamodb_table.links`, ci doar `module.app.table_name`.
+- **`path.module`** = folderul modulului **în care e scrisă** expresia. În `main.tf` din rădăcină → rădăcina proiectului. În `lambda.tf` din modul → `modules/url-shortener`.
+- **`path.root`** = mereu folderul root module, oriunde ai scrie expresia.
+- De aceea căile spre `app/dist/index.js` și `build/lambda.zip` se calculează în rădăcină și intră în modul ca variabile (`lambda_source_file`, `lambda_zip_file`).
+- **Adresa unei resurse** din modul primește prefixul modulului: `aws_dynamodb_table.links` devine `module.app.aws_dynamodb_table.links`. Pentru Terraform e altă adresă.
+- **Blocul `moved`** (`from` = adresa veche, `to` = adresa nouă) îi spune lui Terraform că e același obiect, doar mutat. Fără el, planul ar fi: distruge la adresa veche și creează la cea nouă, adică tabela s-ar pierde cu tot cu date. Cu el: `has moved to`, `0 to destroy`.
+- `apply` după mutare: *„0 added, 0 changed, 0 destroyed”*, dar **scrie noile adrese în state**. Verific cu `terraform state list` (toate încep cu `module.app.`). Planurile următoare nu mai arată `has moved`, ci *„No changes”*.
+- Data sources (`archive_file`, `aws_iam_policy_document`) nu au nevoie de `moved`: nu stau în AWS, se recitesc la fiecare plan.
+- Blocurile `moved` se păstrează: documentația recomandă să nu le ștergi (ștergerea e o schimbare incompatibilă pentru cine n-a aplicat încă).
+- Modulul are `required_providers` (în `versions.tf`), dar **nu** are bloc `provider` și nici `backend`: le moștenește din rădăcină.
+- Validările stau **și în modul**: modulul trebuie să fie sigur și dacă îl cheamă altcineva.
+- După ce adaugi sau schimbi un bloc `module`, rulezi `terraform init` (instalează modulul în `.terraform/modules`).
 
 ### Variabile, locals, outputs, data sources
 
