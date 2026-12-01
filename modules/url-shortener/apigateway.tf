@@ -14,7 +14,7 @@ resource "aws_apigatewayv2_integration" "lambda" {
   payload_format_version = "2.0"                              # event format handler.ts expects; default is 1.0
 }
 
-resource "aws_apigatewayv2_route" "create_link" {
+/*resource "aws_apigatewayv2_route" "create_link" {
   api_id    = aws_apigatewayv2_api.http.id                             # part of the API above
   route_key = "POST /links"                                            # becomes event.routeKey
   target    = "integrations/${aws_apigatewayv2_integration.lambda.id}" # send to the Lambda integration
@@ -24,6 +24,15 @@ resource "aws_apigatewayv2_route" "redirect" {
   api_id    = aws_apigatewayv2_api.http.id                             # part of the API above
   route_key = "GET /{code}"                                            # {code} -> event.pathParameters.code
   target    = "integrations/${aws_apigatewayv2_integration.lambda.id}" # same integration
+}*/
+
+# One route per entry in local.route_keys, all sent to the same Lambda integration.
+resource "aws_apigatewayv2_route" "routes" {
+  for_each = local.route_keys # one instance per route key
+
+  api_id    = aws_apigatewayv2_api.http.id                             # part of the API above
+  route_key = each.key                                                 # "POST /links" or "GET /{code}"
+  target    = "integrations/${aws_apigatewayv2_integration.lambda.id}" # send to the Lambda integration
 }
 
 # $default stage: the API is served at the root URL, with no stage name in the path.

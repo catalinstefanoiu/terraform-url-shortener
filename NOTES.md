@@ -208,6 +208,9 @@ var.aws_region ─► provider region ──────────────
 | `path.module` / `path.root` (secțiunea Filesystem and Workspace Info) | https://developer.hashicorp.com/terraform/language/expressions/references |
 | Blocul `moved` (refactoring) | https://developer.hashicorp.com/terraform/language/modules/develop/refactoring |
 | Output-urile unui child module (`module.<NUME>.<OUTPUT>`) | https://developer.hashicorp.com/terraform/language/values/outputs |
+| `for_each` (secțiunile Usage și Referring to instances) | https://developer.hashicorp.com/terraform/language/meta-arguments/for_each |
+| `toset` | https://developer.hashicorp.com/terraform/language/functions/toset |
+| `moved` pentru `for_each` (Enable count or for_each for a resource) | https://developer.hashicorp.com/terraform/language/modules/develop/refactoring |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -268,6 +271,18 @@ rădăcina proiectului = ROOT MODULE        modules/url-shortener/ = CHILD MODUL
 - Modulul are `required_providers` (în `versions.tf`), dar **nu** are bloc `provider` și nici `backend`: le moștenește din rădăcină.
 - Validările stau **și în modul**: modulul trebuie să fie sigur și dacă îl cheamă altcineva.
 - După ce adaugi sau schimbi un bloc `module`, rulezi `terraform init` (instalează modulul în `.terraform/modules`).
+
+### for_each și count (etapa 6B)
+
+- **`for_each`** = un singur bloc `resource` creează **mai multe instanțe**, câte una pentru fiecare element dintr-un **map** sau dintr-un **set de stringuri**.
+- O listă nu e acceptată direct. O transform cu `toset([...])` (elimină și duplicatele, fără ordine).
+- În bloc: `each.key` = cheia elementului curent. La un set, `each.value` e același lucru cu `each.key`.
+- Adresa unei instanțe: `aws_apigatewayv2_route.routes["POST /links"]`, adică tip.nume[cheie].
+- **De ce `for_each` și nu `count`**: `count` numerotează instanțele `[0]`, `[1]`... Dacă scot primul element, toate cele de după se renumerotează, iar Terraform le distruge și le recreează. Cu `for_each`, cheia e un text stabil, deci scot o rută și doar ea dispare.
+- `count` rămâne bun pentru „0 sau 1 bucăți” (o resursă opțională): `count = var.x ? 1 : 0`.
+- Trecerea de la două resurse separate la una cu `for_each` se face tot cu `moved`, de la `...route.create_link` la `...route.routes["POST /links"]`.
+- Un bloc `moved` scris **în modul** folosește adrese relative la modul, fără `module.app.`. Plan-ul le afișează cu prefix.
+- Blocurile `moved` se pot înlănțui (A → B, apoi B → C). Documentația recomandă asta ca istoric al mutărilor.
 
 ### Variabile, locals, outputs, data sources
 
