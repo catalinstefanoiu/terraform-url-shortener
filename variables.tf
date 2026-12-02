@@ -39,3 +39,9 @@ variable "alert_emails" {
     error_message = "Every value in alert_emails must look like an email address, e.g. name@example.com."
   }
 }
+
+variable "enable_duration_alarm" {
+  description = "Create an extra alarm when the function gets close to its timeout" # optional resource
+  type        = bool                                                                # true or false
+  default     = false                                                               # off unless turned on in terraform.tfvars
+}

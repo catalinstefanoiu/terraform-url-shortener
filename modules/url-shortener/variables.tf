@@ -40,3 +40,9 @@ variable "lambda_zip_file" {
   description = "Path where the zip uploaded to Lambda is written" # git-ignored build/ folder
   type        = string                                             # a file path
 }
+
+variable "enable_duration_alarm" {
+  description = "Create an extra alarm when the function gets close to its timeout" # optional resource
+  type        = bool                                                                # true or false
+  default     = false                                                               # off unless turned on in terraform.tfvars
+}

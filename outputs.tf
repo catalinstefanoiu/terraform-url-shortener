@@ -19,3 +19,8 @@ output "api_url" {
   description = "Base URL of the HTTP API" # shown by `terraform output`
   value       = module.app.api_url         # passed up from the module
 }
+
+output "duration_alarm_name" {
+  description = "Name of the optional duration alarm, or null when it is turned off" # shown by `terraform output`
+  value       = module.app.duration_alarm_name                                       # passed up from the module
+}

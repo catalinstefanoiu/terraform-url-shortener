@@ -36,3 +36,27 @@ resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
   alarm_actions = [aws_sns_topic.alerts.arn] # email when it goes into ALARM
   ok_actions    = [aws_sns_topic.alerts.arn] # email when it is back to OK
 }
+
+# Optional alarm: the function is getting close to its timeout (created only when enabled).
+resource "aws_cloudwatch_metric_alarm" "lambda_duration" {
+  count = var.enable_duration_alarm ? 1 : 0 # 1 = create it, 0 = no alarm at all
+
+  alarm_name        = "${local.name_prefix}-lambda-duration"            # url-shortener-dev-lambda-duration
+  alarm_description = "The API Lambda function is close to its timeout" # shown in the email
+
+  namespace   = "AWS/Lambda" # metrics that Lambda publishes by itself
+  metric_name = "Duration"   # time spent per invocation, in milliseconds
+  dimensions = {
+    FunctionName = aws_lambda_function.api.function_name # only our function
+  }
+
+  statistic           = "Maximum"                                    # the slowest invocation in each period
+  period              = 60                                           # period length, in seconds
+  evaluation_periods  = 1                                            # one slow period is enough
+  comparison_operator = "GreaterThanOrEqualToThreshold"              # Maximum >= threshold
+  threshold           = aws_lambda_function.api.timeout * 1000 * 0.8 # 80% of the timeout: 5 s -> 4000 ms
+  treat_missing_data  = "notBreaching"                               # no traffic = OK
+
+  alarm_actions = [aws_sns_topic.alerts.arn] # email when it goes into ALARM
+  ok_actions    = [aws_sns_topic.alerts.arn] # email when it is back to OK
+}

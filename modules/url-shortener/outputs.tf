@@ -14,3 +14,8 @@ output "api_url" {
   description = "Base URL of the HTTP API"             # https://<id>.execute-api.eu-north-1.amazonaws.com
   value       = aws_apigatewayv2_api.http.api_endpoint # used with curl
 }
+
+output "duration_alarm_name" {
+  description = "Name of the optional duration alarm, or null when it is turned off" # url-shortener-dev-lambda-duration
+  value       = one(aws_cloudwatch_metric_alarm.lambda_duration[*].alarm_name)       # [*] = 0 or 1 names; one() = that name or null
+}
