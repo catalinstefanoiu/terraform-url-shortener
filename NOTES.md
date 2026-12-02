@@ -225,6 +225,9 @@ var.aws_region ─► provider region ──────────────
 | Expresia condițională (`? :`, Create a resource conditionally) | https://developer.hashicorp.com/terraform/language/expressions/conditionals |
 | `one` | https://developer.hashicorp.com/terraform/language/functions/one |
 | Metricile Lambda (`Duration`, secțiunea Performance metrics) | https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html |
+| Workspaces: când NU le folosești (When Not to Use Multiple Workspaces) | https://developer.hashicorp.com/terraform/cli/workspaces |
+| `-chdir` (rulezi Terraform pentru alt folder) | https://developer.hashicorp.com/terraform/cli/commands |
+| `source` cu căi locale (`./`, `../`) | https://developer.hashicorp.com/terraform/language/block/module |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -320,6 +323,28 @@ rădăcina proiectului = ROOT MODULE        modules/url-shortener/ = CHILD MODUL
 - **Când `count` și când `for_each`**: `count` pentru instanțe aproape identice sau pentru „0 sau 1”; `for_each` când fiecare instanță are valori proprii (rute, emailuri).
 - Pragul alarmei e calculat din timeout-ul funcției: `aws_lambda_function.api.timeout * 1000 * 0.8` = 4000 ms. Dacă schimb timeout-ul, pragul se schimbă singur.
 - Metrica `Duration` e în **milisecunde**. `Maximum` = cea mai lentă invocare din perioadă.
+
+### Medii separate: dev și prod (etapa 7)
+
+```
+modules/url-shortener/   aplicația, scrisă O SINGURĂ dată
+envs/dev/    root module → module "app" { source = "../../modules/url-shortener" }   state: dev/terraform.tfstate
+envs/prod/   root module → același modul, alte valori                               state: prod/terraform.tfstate
+```
+
+- **Un folder pentru fiecare mediu.** Fiecare e un root module separat, cu backend-ul lui (alt `key` în același bucket), cu `.terraform/` și cu `terraform.tfvars` propriu.
+- **De ce nu workspaces:** toate workspace-urile unui folder folosesc același backend și aceleași chei. Documentația spune că nu sunt potrivite pentru separarea dev/prod (*„not a suitable isolation mechanism”*).
+- Avantaj: un `apply` în `envs/dev` **nu poate** atinge `prod`, pentru că are alt state.
+- Comenzile se rulează din folderul mediului (`cd envs/dev`) sau din rădăcină cu `terraform -chdir=envs/dev plan`.
+- Căile relative pornesc din folderul mediului: modulul e la `../../modules/url-shortener`, codul la `${path.module}/../../app/dist/index.js`.
+- Mutarea fișierelor `.tf` din rădăcină în `envs/dev` **nu** schimbă state-ul. Backend-ul are același `key`, iar adresele (`module.app.…`) rămân la fel.
+- `.terraform/` (≈805 MB, providerii) se poate muta cu tot cu folderul. Altfel `init` îl descarcă din nou.
+- `git add .` adaugă doar folderul **curent**, cu subfolderele lui. Rulat din `envs/dev`, nu prinde `NOTES.md` din rădăcină. Commit-urile le fac din rădăcină.
+- **Valorile fiecărui mediu sunt împărțite în două fișiere:**
+  - `settings.auto.tfvars`: setări care **nu** sunt secrete (`environment`, `enable_duration_alarm`). **Urcă în Git**, ca să se vadă ce rulează în fiecare mediu.
+  - `terraform.tfvars`: date personale (`alert_emails`). **Nu** urcă în Git.
+  - `.gitignore` le ignoră pe toate `*.tfvars`, cu o excepție: `!envs/*/settings.auto.tfvars`. `!` = „nu ignora”.
+- `environment` **nu mai are `default`**. Dacă lipsește din `settings.auto.tfvars`, Terraform se oprește și cere valoarea, în loc să ghicească „dev”.
 
 ### Variabile, locals, outputs, data sources
 

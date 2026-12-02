@@ -11,6 +11,9 @@
 # Variable value files (may contain secrets) — revisited in stage 7
 *.tfvars
 
+# Exception: non-secret settings of each environment ARE committed (stage 7)
+!envs/*/settings.auto.tfvars
+
 # Crash logs and local overrides
 crash.log
 crash.*.log
