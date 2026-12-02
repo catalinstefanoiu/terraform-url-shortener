@@ -56,3 +56,9 @@ resource "aws_lambda_permission" "apigw" {
   principal     = "apigateway.amazonaws.com"                     # granted to the API Gateway service
   source_arn    = "${aws_apigatewayv2_api.http.execution_arn}/*" # but only when the call comes from this API
 }
+
+# Log group for the API's access logs (stage 7D: created by hand in dev, then imported).
+resource "aws_cloudwatch_log_group" "api_access" {
+  name              = "/aws/apigateway/${local.name_prefix}-access" # /aws/apigateway/url-shortener-dev-access
+  retention_in_days = 14                                            # same as the Lambda logs
+}

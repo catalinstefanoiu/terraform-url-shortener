@@ -225,6 +225,15 @@ var.aws_region ─► provider region ──────────────
 | Expresia condițională (`? :`, Create a resource conditionally) | https://developer.hashicorp.com/terraform/language/expressions/conditionals |
 | `one` | https://developer.hashicorp.com/terraform/language/functions/one |
 | Metricile Lambda (`Duration`, secțiunea Performance metrics) | https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html |
+| Workspaces: când NU le folosești (When Not to Use Multiple Workspaces) | https://developer.hashicorp.com/terraform/cli/workspaces |
+| `-chdir` (rulezi Terraform pentru alt folder) | https://developer.hashicorp.com/terraform/cli/commands |
+| `source` cu căi locale (`./`, `../`) | https://developer.hashicorp.com/terraform/language/block/module |
+| `plan`: Planning Modes (normal, `-refresh-only`) | https://developer.hashicorp.com/terraform/cli/commands/plan |
+| Tutorial: refresh-only și drift | https://developer.hashicorp.com/terraform/tutorials/state/refresh |
+| Retenția logurilor din consolă (Change log data retention) | https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Working-with-log-groups-and-streams.html |
+| Import: prezentare (Workflows) | https://developer.hashicorp.com/terraform/language/import |
+| Blocul `import` (`to`, `id`, `for_each`) | https://developer.hashicorp.com/terraform/language/block/import |
+| ID-ul de import al unui log group (secțiunea Import) | https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_group |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -320,6 +329,57 @@ rădăcina proiectului = ROOT MODULE        modules/url-shortener/ = CHILD MODUL
 - **Când `count` și când `for_each`**: `count` pentru instanțe aproape identice sau pentru „0 sau 1”; `for_each` când fiecare instanță are valori proprii (rute, emailuri).
 - Pragul alarmei e calculat din timeout-ul funcției: `aws_lambda_function.api.timeout * 1000 * 0.8` = 4000 ms. Dacă schimb timeout-ul, pragul se schimbă singur.
 - Metrica `Duration` e în **milisecunde**. `Maximum` = cea mai lentă invocare din perioadă.
+
+### Medii separate: dev și prod (etapa 7)
+
+```
+modules/url-shortener/   aplicația, scrisă O SINGURĂ dată
+envs/dev/    root module → module "app" { source = "../../modules/url-shortener" }   state: dev/terraform.tfstate
+envs/prod/   root module → același modul, alte valori                               state: prod/terraform.tfstate
+```
+
+- **Un folder pentru fiecare mediu.** Fiecare e un root module separat, cu backend-ul lui (alt `key` în același bucket), cu `.terraform/` și cu `terraform.tfvars` propriu.
+- **De ce nu workspaces:** toate workspace-urile unui folder folosesc același backend și aceleași chei. Documentația spune că nu sunt potrivite pentru separarea dev/prod (*„not a suitable isolation mechanism”*).
+- Avantaj: un `apply` în `envs/dev` **nu poate** atinge `prod`, pentru că are alt state.
+- Comenzile se rulează din folderul mediului (`cd envs/dev`) sau din rădăcină cu `terraform -chdir=envs/dev plan`.
+- Căile relative pornesc din folderul mediului: modulul e la `../../modules/url-shortener`, codul la `${path.module}/../../app/dist/index.js`.
+- Mutarea fișierelor `.tf` din rădăcină în `envs/dev` **nu** schimbă state-ul. Backend-ul are același `key`, iar adresele (`module.app.…`) rămân la fel.
+- `.terraform/` (≈805 MB, providerii) se poate muta cu tot cu folderul. Altfel `init` îl descarcă din nou.
+- `git add .` adaugă doar folderul **curent**, cu subfolderele lui. Rulat din `envs/dev`, nu prinde `NOTES.md` din rădăcină. Commit-urile le fac din rădăcină.
+- **Valorile fiecărui mediu sunt împărțite în două fișiere:**
+  - `settings.auto.tfvars`: setări care **nu** sunt secrete (`environment`, `enable_duration_alarm`). **Urcă în Git**, ca să se vadă ce rulează în fiecare mediu.
+  - `terraform.tfvars`: date personale (`alert_emails`). **Nu** urcă în Git.
+  - `.gitignore` le ignoră pe toate `*.tfvars`, cu o excepție: `!envs/*/settings.auto.tfvars`. `!` = „nu ignora”.
+- `environment` **nu mai are `default`**. Dacă lipsește din `settings.auto.tfvars`, Terraform se oprește și cere valoarea, în loc să ghicească „dev”.
+- State-urile se văd în S3: bucket-ul de state, folderele `dev/` și `prod/`. **Show versions** arată istoricul, iar `.tflock` apare cât rulează o comandă. Nu le editez și nu le șterg de mână. Conțin emailul în clar: `sensitive` ascunde valoarea doar în output, nu și în fișier.
+- În Git Bash: căile se scriu cu `/`; `\` e caracter de escape (`mkdir envs\prod` creează `envsprod`). `Copy-Item`/`Move-Item` sunt PowerShell; în Bash folosesc `cp`/`mv`.
+
+### Drift (etapa 7C)
+
+- **Drift** = realitatea din AWS nu mai seamănă cu ce știe Terraform, fiindcă cineva a schimbat ceva din consolă sau din CLI, nu prin cod.
+- La fiecare `plan`, Terraform citește resursele din AWS (refresh) și compară trei lucruri: **codul**, **state-ul** și **realitatea**.
+- `terraform plan -refresh-only`: arată **doar** ce s-a schimbat în afara lui Terraform (*„Objects have changed outside of Terraform”*). Nu propune nicio modificare în AWS.
+- `terraform plan` normal: propune să aducă realitatea înapoi la **cod** (`~ update in-place`).
+- Două variante:
+  1. **Codul câștigă** (de obicei): `terraform apply` anulează modificarea manuală.
+  2. **Păstrez modificarea**: o scriu în cod. Planul devine „No changes”. Schimbarea manuală devine oficială, cu istoric în Git.
+- `terraform apply -refresh-only` doar actualizează state-ul. Codul rămâne cu valoarea veche, deci următorul `plan` ar vrea tot s-o schimbe înapoi.
+- Drift-ul dintr-un mediu nu atinge celălalt: au state-uri separate.
+
+### Import (etapa 7D)
+
+- **Import** = Terraform „adoptă” o resursă care există deja în AWS, creată de mână. N-o șterge și n-o recreează. O trece doar în state.
+- Am nevoie de **două lucruri**:
+  1. un bloc `resource` în cod, care descrie resursa;
+  2. un bloc `import { to = <adresa din cod>, id = <ID-ul din AWS> }`.
+- `id` diferă de la o resursă la alta. Îl găsesc în pagina resursei din Registry, la secțiunea **Import**. La un log group, ID-ul e **numele** lui.
+- `to` poate arăta și în modul: `module.app.aws_cloudwatch_log_group.api_access`. Blocul `import` îl pun în folderul mediului (`envs/dev/imports.tf`), fiindcă resursa manuală există doar în dev.
+- Planul arată `will be imported`, apoi rezumatul *„Plan: 1 to import, …”*. Dacă resursa din AWS diferă de cod (de exemplu retenția), același plan o și modifică (`~`).
+- Importul adoptă resursa **așa cum e**. Apoi codul câștigă, ca la drift.
+- Dacă `id` e greșit: *„Cannot import non-existent remote object”*. Nu se creează și nu se strică nimic.
+- Alternativă: `terraform plan -generate-config-out=generated.tf` scrie singur blocul `resource` pornind de la `import`. E util pentru resurse cu multe setări.
+- În `prod` nu există resursa manuală, deci același cod o **creează** (`1 to add`). Blocul `import` stă doar în `envs/dev`.
+- Un log group **nu poate fi redenumit**: un nume nou înseamnă alt log group.
 
 ### Variabile, locals, outputs, data sources
 
