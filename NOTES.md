@@ -228,6 +228,9 @@ var.aws_region ─► provider region ──────────────
 | Workspaces: când NU le folosești (When Not to Use Multiple Workspaces) | https://developer.hashicorp.com/terraform/cli/workspaces |
 | `-chdir` (rulezi Terraform pentru alt folder) | https://developer.hashicorp.com/terraform/cli/commands |
 | `source` cu căi locale (`./`, `../`) | https://developer.hashicorp.com/terraform/language/block/module |
+| `plan`: Planning Modes (normal, `-refresh-only`) | https://developer.hashicorp.com/terraform/cli/commands/plan |
+| Tutorial: refresh-only și drift | https://developer.hashicorp.com/terraform/tutorials/state/refresh |
+| Retenția logurilor din consolă (Change log data retention) | https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Working-with-log-groups-and-streams.html |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -345,6 +348,20 @@ envs/prod/   root module → același modul, alte valori                        
   - `terraform.tfvars`: date personale (`alert_emails`). **Nu** urcă în Git.
   - `.gitignore` le ignoră pe toate `*.tfvars`, cu o excepție: `!envs/*/settings.auto.tfvars`. `!` = „nu ignora”.
 - `environment` **nu mai are `default`**. Dacă lipsește din `settings.auto.tfvars`, Terraform se oprește și cere valoarea, în loc să ghicească „dev”.
+- State-urile se văd în S3: bucket-ul de state, folderele `dev/` și `prod/`. **Show versions** arată istoricul, iar `.tflock` apare cât rulează o comandă. Nu le editez și nu le șterg de mână. Conțin emailul în clar: `sensitive` ascunde valoarea doar în output, nu și în fișier.
+- În Git Bash: căile se scriu cu `/`; `\` e caracter de escape (`mkdir envs\prod` creează `envsprod`). `Copy-Item`/`Move-Item` sunt PowerShell; în Bash folosesc `cp`/`mv`.
+
+### Drift (etapa 7C)
+
+- **Drift** = realitatea din AWS nu mai seamănă cu ce știe Terraform, fiindcă cineva a schimbat ceva din consolă sau din CLI, nu prin cod.
+- La fiecare `plan`, Terraform citește resursele din AWS (refresh) și compară trei lucruri: **codul**, **state-ul** și **realitatea**.
+- `terraform plan -refresh-only`: arată **doar** ce s-a schimbat în afara lui Terraform (*„Objects have changed outside of Terraform”*). Nu propune nicio modificare în AWS.
+- `terraform plan` normal: propune să aducă realitatea înapoi la **cod** (`~ update in-place`).
+- Două variante:
+  1. **Codul câștigă** (de obicei): `terraform apply` anulează modificarea manuală.
+  2. **Păstrez modificarea**: o scriu în cod. Planul devine „No changes”. Schimbarea manuală devine oficială, cu istoric în Git.
+- `terraform apply -refresh-only` doar actualizează state-ul. Codul rămâne cu valoarea veche, deci următorul `plan` ar vrea tot s-o schimbe înapoi.
+- Drift-ul dintr-un mediu nu atinge celălalt: au state-uri separate.
 
 ### Variabile, locals, outputs, data sources
 
