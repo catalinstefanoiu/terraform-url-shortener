@@ -5,8 +5,7 @@ data "aws_caller_identity" "current" {}
 
 # Local values: computed once, reused everywhere in the configuration.
 locals {
-  account_id  = data.aws_caller_identity.current.account_id
-  name_prefix = "${var.project_name}-${var.environment}"
+  account_id = data.aws_caller_identity.current.account_id
 
   common_tags = {
     Project     = var.project_name

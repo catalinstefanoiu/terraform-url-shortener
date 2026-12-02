@@ -2,7 +2,7 @@
 
 Ce am învățat pe parcursul proiectului, pe scurt. Se actualizează la fiecare etapă.
 
-## Harta proiectului (sfârșitul etapei 5)
+## Harta proiectului (sfârșitul etapei 6)
 
 ```
 LAPTOP (D:\Projects\terraform-url-shortener)          AWS (eu-north-1, IAM e global)
@@ -13,14 +13,16 @@ LAPTOP (D:\Projects\terraform-url-shortener)          AWS (eu-north-1, IAM e glo
 ┌──────────────────────────────────────┐                    │ citește/scrie state (+ .tflock cât rulează)
 │ rădăcina  (state REMOTE, în S3)      │ ───────────────────┘
 │   versions backend providers         │
-│   variables locals outputs           │ ── apply ──►  client ──► API Gateway HTTP API ($default, 5/10 cereri/s)
-│   dynamodb iam lambda apigateway     │                             │  POST /links   GET /{code}
-│   monitoring  (+ terraform.tfvars,   │                             ▼
-│               care nu urcă în Git)   │               Lambda url-shortener-dev-api  (rol IAM …-lambda)
-│ app/  handler.ts → esbuild → zip     │                  │ PutItem/GetItem     │ loguri          │ metrica Errors
-└──────────────────────────────────────┘                  ▼                     ▼                 ▼
-        │ git push → PR → squash merge          DynamoDB …-links    CloudWatch Logs   alarmă → SNS → email
-        ▼                                                            (14 zile)
+│   variables locals outputs           │
+│   main.tf → module "app", moved.tf   │ ── apply ──►  client ──► API Gateway HTTP API ($default, 5/10 cereri/s)
+│ modules/url-shortener/  (modulul)    │                             │  routes["POST /links"]  routes["GET /{code}"]
+│   dynamodb iam lambda apigateway     │                             ▼
+│   monitoring variables outputs moved │               Lambda url-shortener-dev-api  (rol IAM …-lambda)
+│ terraform.tfvars (nu urcă în Git)    │                  │ PutItem/GetItem     │ loguri          │ metricile Errors, Duration
+│ app/  handler.ts → esbuild → zip     │                  ▼                     ▼                 ▼
+└──────────────────────────────────────┘          DynamoDB …-links    CloudWatch Logs   2 alarme → SNS → email["main"]
+        │ git push → PR → squash merge                                 (14 zile)        (Duration: cu count, opțională)
+        ▼
 GITHUB: catalinstefanoiu/terraform-url-shortener   (codul, fără state și fără secrete)
 ```
 
@@ -31,15 +33,18 @@ GITHUB: catalinstefanoiu/terraform-url-shortener   (codul, fără state și făr
 | `versions.tf` | blocul `terraform { required_version, required_providers }` | ce versiune de Terraform și de provider AWS cere proiectul |
 | `backend.tf` | blocul `backend "s3"` | unde stă state-ul: `s3://url-shortener-tfstate-…/dev/terraform.tfstate`, cu lock |
 | `providers.tf` | `provider "aws"` | regiunea și tag-urile puse automat pe toate resursele |
-| `variables.tf` | `aws_region`, `project_name`, `environment` | intrările: valori care se pot schimba din exterior, cu validări |
-| `locals.tf` | `data "aws_caller_identity"` + `locals` | calcule interne: ID-ul contului, prefixul de nume, tag-urile comune |
-| `dynamodb.tf` | `resource "aws_dynamodb_table" "links"` | baza de date: cod scurt → URL lung |
-| `iam.tf` | 2 × `data "aws_iam_policy_document"`, `aws_iam_role`, `aws_iam_role_policy` | identitatea lui Lambda (cine o poate purta) + ce are voie să facă |
-| `lambda.tf` | `data "archive_file"`, `aws_cloudwatch_log_group`, `aws_lambda_function` | zip-ul codului, logurile (14 zile) și funcția |
-| `apigateway.tf` | API, integrare, 2 rute, stage `$default`, `aws_lambda_permission` | adresa publică care trimite cererile la funcție |
-| `monitoring.tf` | `aws_sns_topic`, `aws_sns_topic_subscription`, `aws_cloudwatch_metric_alarm` | email când funcția dă erori (partea E) |
-| `outputs.tf` | `account_id`, `table_name`, `function_name`, `api_url` | ce afișează Terraform după `apply` |
-| `terraform.tfvars` | `alert_email = "…"` | valorile mele personale; **nu** urcă pe GitHub (`*.tfvars` în `.gitignore`) |
+| `variables.tf` | `aws_region`, `project_name`, `environment`, `alert_emails`, `enable_duration_alarm` | intrările: valori care se pot schimba din exterior, cu validări |
+| `locals.tf` | `data "aws_caller_identity"` + `locals` | calcule interne: ID-ul contului, tag-urile comune |
+| `main.tf` | `module "app" { source = "./modules/url-shortener" … }` | cheamă modulul și îi dă valorile (etapa 6) |
+| `moved.tf` | 14 blocuri `moved` | mutările din 6A: adresele vechi din rădăcină → `module.app.…` |
+| `outputs.tf` | `account_id` + 4 valori din `module.app.*` | ce afișează Terraform după `apply` |
+| `modules/url-shortener/` | `versions`, `variables`, `locals`, `outputs`, `moved` + fișierele de resurse de mai jos | modulul aplicației: resursele sunt private, comunică doar prin `variables` (intrare) și `outputs` (ieșire) |
+| ↳ `dynamodb.tf` | `resource "aws_dynamodb_table" "links"` | baza de date: cod scurt → URL lung |
+| ↳ `iam.tf` | 2 × `data "aws_iam_policy_document"`, `aws_iam_role`, `aws_iam_role_policy` | identitatea lui Lambda (cine o poate purta) + ce are voie să facă |
+| ↳ `lambda.tf` | `data "archive_file"`, `aws_cloudwatch_log_group`, `aws_lambda_function` | zip-ul codului, logurile (14 zile) și funcția |
+| ↳ `apigateway.tf` | API, integrare, rute cu `for_each` peste `local.route_keys`, stage `$default`, `aws_lambda_permission` | adresa publică care trimite cererile la funcție (blocurile vechi, comentate, rămân ca reper) |
+| ↳ `monitoring.tf` | topic SNS, abonări cu `for_each` pe etichete, alarma `Errors`, alarma `Duration` cu `count` | email când funcția dă erori sau se apropie de timeout |
+| `terraform.tfvars` | `alert_emails = { main = "…" }`, `enable_duration_alarm = true` | valorile mele personale; **nu** urcă pe GitHub (`*.tfvars` în `.gitignore`) |
 | `app/` | `src/handler.ts`, `events/*.json`, `package.json`, `tsconfig.json` | codul TypeScript al funcției + evenimente de test |
 | `bootstrap/main.tf` | bucket de state + versioning, criptare, acces public blocat | rulat o singură dată, cu state local |
 | `bootstrap/outputs.tf` | `state_bucket_name` | numele bucket-ului de state (copiat în `backend.tf`) |
@@ -203,6 +208,23 @@ var.aws_region ─► provider region ──────────────
 | Constrângeri de versiune (`~>`) | https://developer.hashicorp.com/terraform/language/expressions/version-constraints |
 | Data sources (limbaj) | https://developer.hashicorp.com/terraform/language/data-sources |
 | `TF_LOG` (debugging) | https://developer.hashicorp.com/terraform/internals/debugging |
+| Module: root și child (secțiunea Hierarchy) | https://developer.hashicorp.com/terraform/language/modules |
+| Blocul `module` (`source`, argumente) | https://developer.hashicorp.com/terraform/language/block/module |
+| `path.module` / `path.root` (secțiunea Filesystem and Workspace Info) | https://developer.hashicorp.com/terraform/language/expressions/references |
+| Blocul `moved` (refactoring) | https://developer.hashicorp.com/terraform/language/modules/develop/refactoring |
+| Output-urile unui child module (`module.<NUME>.<OUTPUT>`) | https://developer.hashicorp.com/terraform/language/values/outputs |
+| `for_each` (secțiunile Usage și Referring to instances) | https://developer.hashicorp.com/terraform/language/meta-arguments/for_each |
+| `toset` | https://developer.hashicorp.com/terraform/language/functions/toset |
+| `moved` pentru `for_each` (Enable count or for_each for a resource) | https://developer.hashicorp.com/terraform/language/modules/develop/refactoring |
+| `for_each` și valorile sensibile (secțiunea Limitations on values) | https://developer.hashicorp.com/terraform/language/meta-arguments/for_each |
+| `nonsensitive` | https://developer.hashicorp.com/terraform/language/functions/nonsensitive |
+| Expresia `for` | https://developer.hashicorp.com/terraform/language/expressions/for |
+| `alltrue` | https://developer.hashicorp.com/terraform/language/functions/alltrue |
+| `keys` | https://developer.hashicorp.com/terraform/language/functions/keys |
+| `count` (secțiunea How to choose between count and for_each) | https://developer.hashicorp.com/terraform/language/meta-arguments/count |
+| Expresia condițională (`? :`, Create a resource conditionally) | https://developer.hashicorp.com/terraform/language/expressions/conditionals |
+| `one` | https://developer.hashicorp.com/terraform/language/functions/one |
+| Metricile Lambda (`Duration`, secțiunea Performance metrics) | https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -236,6 +258,68 @@ Terraform lucrează cu trei piese:
 
 - Terraform citește **toate** fișierele `.tf` din folder și le tratează ca pe unul singur. Numele fișierelor sunt doar o convenție, pentru oameni.
 - Convenția uzuală: `versions.tf`, `providers.tf`, `variables.tf`, `locals.tf`, `main.tf`, `outputs.tf`.
+
+### Module (etapa 6)
+
+```
+rădăcina proiectului = ROOT MODULE        modules/url-shortener/ = CHILD MODULE
+  main.tf:   module "app" { ... }  ──────►  variables.tf  (ușa de INTRARE)
+             project_name = ...             dynamodb.tf, lambda.tf, ... (private)
+  outputs.tf: module.app.table_name ◄────  outputs.tf    (ușa de IEȘIRE)
+  moved.tf:  adresă veche → adresă nouă
+```
+
+- **Modul** = un folder cu fișiere `.tf`. Orice proiect Terraform e deja un modul.
+- **Root module** = folderul în care rulezi `terraform plan/apply`. La noi: rădăcina proiectului. Doar el are `backend.tf` și `providers.tf`.
+- **Child module** = un folder chemat dintr-un bloc `module "<nume>" { source = "./..." }`. La noi: `modules/url-shortener`, chemat cu numele `app`.
+- `source` = unde stă codul modulului: un folder local (`./...`) sau o sursă din Registry/Git.
+- **Cele două uși**: modulul primește valori **doar** prin variabilele lui (`variables.tf`) și dă valori **doar** prin output-urile lui (`outputs.tf`). Restul e privat: rădăcina nu poate scrie `aws_dynamodb_table.links`, ci doar `module.app.table_name`.
+- **`path.module`** = folderul modulului **în care e scrisă** expresia. În `main.tf` din rădăcină → rădăcina proiectului. În `lambda.tf` din modul → `modules/url-shortener`.
+- **`path.root`** = mereu folderul root module, oriunde ai scrie expresia.
+- De aceea căile spre `app/dist/index.js` și `build/lambda.zip` se calculează în rădăcină și intră în modul ca variabile (`lambda_source_file`, `lambda_zip_file`).
+- **Adresa unei resurse** din modul primește prefixul modulului: `aws_dynamodb_table.links` devine `module.app.aws_dynamodb_table.links`. Pentru Terraform e altă adresă.
+- **Blocul `moved`** (`from` = adresa veche, `to` = adresa nouă) îi spune lui Terraform că e același obiect, doar mutat. Fără el, planul ar fi: distruge la adresa veche și creează la cea nouă, adică tabela s-ar pierde cu tot cu date. Cu el: `has moved to`, `0 to destroy`.
+- `apply` după mutare: *„0 added, 0 changed, 0 destroyed”*, dar **scrie noile adrese în state**. Verific cu `terraform state list` (toate încep cu `module.app.`). Planurile următoare nu mai arată `has moved`, ci *„No changes”*.
+- Data sources (`archive_file`, `aws_iam_policy_document`) nu au nevoie de `moved`: nu stau în AWS, se recitesc la fiecare plan.
+- Blocurile `moved` se păstrează: documentația recomandă să nu le ștergi (ștergerea e o schimbare incompatibilă pentru cine n-a aplicat încă).
+- Modulul are `required_providers` (în `versions.tf`), dar **nu** are bloc `provider` și nici `backend`: le moștenește din rădăcină.
+- Validările stau **și în modul**: modulul trebuie să fie sigur și dacă îl cheamă altcineva.
+- După ce adaugi sau schimbi un bloc `module`, rulezi `terraform init` (instalează modulul în `.terraform/modules`).
+
+### for_each și count (etapa 6B)
+
+- **`for_each`** = un singur bloc `resource` creează **mai multe instanțe**, câte una pentru fiecare element dintr-un **map** sau dintr-un **set de stringuri**.
+- O listă nu e acceptată direct. O transform cu `toset([...])` (elimină și duplicatele, fără ordine).
+- În bloc: `each.key` = cheia elementului curent. La un set, `each.value` e același lucru cu `each.key`.
+- Adresa unei instanțe: `aws_apigatewayv2_route.routes["POST /links"]`, adică tip.nume[cheie].
+- **De ce `for_each` și nu `count`**: `count` numerotează instanțele `[0]`, `[1]`... Dacă scot primul element, toate cele de după se renumerotează, iar Terraform le distruge și le recreează. Cu `for_each`, cheia e un text stabil, deci scot o rută și doar ea dispare.
+- `count` rămâne bun pentru „0 sau 1 bucăți” (o resursă opțională): `count = var.x ? 1 : 0`.
+- Trecerea de la două resurse separate la una cu `for_each` se face tot cu `moved`, de la `...route.create_link` la `...route.routes["POST /links"]`.
+- Un bloc `moved` scris **în modul** folosește adrese relative la modul, fără `module.app.`. Plan-ul le afișează cu prefix.
+- Blocurile `moved` se pot înlănțui (A → B, apoi B → C). Documentația recomandă asta ca istoric al mutărilor.
+
+### for_each cu valori sensibile (etapa 6C: mai multe emailuri)
+
+- `for_each` **nu acceptă valori `sensitive`**. Cheia apare în adresa instanței (`email["main"]`), iar Terraform afișează mereu adresele în plan. Eroarea e *„Invalid for_each argument: Sensitive values… cannot be used”*.
+- Soluția: un **map cu etichete** (`{ main = "adresa" }`). `for_each` primește doar **cheile** (etichetele), iar adresa rămâne secretă:
+  - `keys(map)` = lista cheilor;
+  - `nonsensitive(...)` scoate marcajul „sensibil”. Îl folosesc **doar** pe ce nu e secret: aici etichetele, nu emailurile.
+  - în bloc: `endpoint = var.alert_emails[each.key]` → în plan apare `(sensitive value)`.
+- **Expresia `for`** construiește o listă din alta: `[for email in values(var.alert_emails) : can(regex(..., email))]` dă `[true, true, …]`.
+- `alltrue([...])` = `true` doar dacă toate elementele sunt `true`. Cu `for`, validez **fiecare** email din map.
+- Eticheta din `terraform.tfvars` trebuie să fie **exact** cea din `moved` (`main`). Altfel planul ar șterge abonarea veche și ar crea alta nouă, neconfirmată.
+
+### count pentru o resursă opțională (etapa 6D)
+
+- `count = N` creează N instanțe, numerotate de la 0: `alarm[0]`, `alarm[1]`…
+- **Resursă opțională**: `count = var.enable_x ? 1 : 0`. Cu `true` ai 1 instanță, cu `false` ai 0, adică resursa nu există deloc.
+- **Expresia condițională**: `condiție ? valoare_dacă_true : valoare_dacă_false`.
+- Variabila de tip `bool` cu `default = false`: resursa e oprită până o pornești din `terraform.tfvars` (`enable_duration_alarm = true`).
+- Referința la o resursă cu `count` are nevoie de index: `aws_x.y[0].arn`. Cu `count = 0`, `[0]` dă eroare.
+- Varianta sigură: `one(aws_x.y[*].arn)`. `[*]` (splat) face o listă cu 0 sau 1 elemente, iar `one()` dă elementul sau `null` dacă lista e goală. Un output cu `null` nu apare deloc.
+- **Când `count` și când `for_each`**: `count` pentru instanțe aproape identice sau pentru „0 sau 1”; `for_each` când fiecare instanță are valori proprii (rute, emailuri).
+- Pragul alarmei e calculat din timeout-ul funcției: `aws_lambda_function.api.timeout * 1000 * 0.8` = 4000 ms. Dacă schimb timeout-ul, pragul se schimbă singur.
+- Metrica `Duration` e în **milisecunde**. `Maximum` = cea mai lentă invocare din perioadă.
 
 ### Variabile, locals, outputs, data sources
 
