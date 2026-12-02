@@ -20,14 +20,14 @@ variable "environment" {
   }
 }
 
-variable "alert_email" {
-  description = "Email address that receives the alarm notifications" # used in monitoring.tf
-  type        = string                                                # plain text
-  sensitive   = true                                                  # stays hidden inside the module too
+variable "alert_emails" {
+  description = "Email addresses that receive the alarm notifications, keyed by a short label" # e.g. { main = "..." }
+  type        = map(string)                                                                    # label => email address
+  sensitive   = true                                                                           # addresses stay hidden in plan output
 
   validation {
-    condition     = can(regex("^[^@ ]+@[^@ ]+[.][^@ ]+$", var.alert_email)) # something@something.something
-    error_message = "alert_email must look like an email address, e.g. name@example.com."
+    condition     = alltrue([for email in values(var.alert_emails) : can(regex("^[^@ ]+@[^@ ]+[.][^@ ]+$", email))]) # every value looks like an email
+    error_message = "Every value in alert_emails must look like an email address, e.g. name@example.com."
   }
 }
 

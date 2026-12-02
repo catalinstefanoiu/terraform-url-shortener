@@ -4,7 +4,7 @@ module "app" {
 
   project_name = var.project_name # url-shortener
   environment  = var.environment  # dev
-  alert_email  = var.alert_email  # from terraform.tfvars (not in Git)
+  alert_emails = var.alert_emails # from terraform.tfvars (not in Git)
 
   # Paths are relative to the root module, where app/ and build/ live.
   lambda_source_file = "${path.module}/app/dist/index.js" # ./app/dist/index.js, same as before

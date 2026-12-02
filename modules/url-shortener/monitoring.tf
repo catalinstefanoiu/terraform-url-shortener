@@ -5,11 +5,14 @@ resource "aws_sns_topic" "alerts" {
   name = "${local.name_prefix}-alerts" # url-shortener-dev-alerts
 }
 
-# Email subscriber: AWS first sends a confirmation email; nothing arrives until you click the link.
+# One email subscriber per entry in var.alert_emails; each one must click the confirmation link.
 resource "aws_sns_topic_subscription" "email" {
-  topic_arn = aws_sns_topic.alerts.arn # subscribe to the topic above
-  protocol  = "email"                  # deliver as a plain email
-  endpoint  = var.alert_email          # the address, from terraform.tfvars (not in Git)
+  # for_each cannot use sensitive values, so it loops over the labels only (they are not secret).
+  for_each = nonsensitive(toset(keys(var.alert_emails))) # e.g. ["main"]
+
+  topic_arn = aws_sns_topic.alerts.arn   # subscribe to the topic above
+  protocol  = "email"                    # deliver as a plain email
+  endpoint  = var.alert_emails[each.key] # the address for this label, still sensitive
 }
 
 # Alarm: watches the function's Errors metric and notifies the topic.

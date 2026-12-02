@@ -211,6 +211,11 @@ var.aws_region ─► provider region ──────────────
 | `for_each` (secțiunile Usage și Referring to instances) | https://developer.hashicorp.com/terraform/language/meta-arguments/for_each |
 | `toset` | https://developer.hashicorp.com/terraform/language/functions/toset |
 | `moved` pentru `for_each` (Enable count or for_each for a resource) | https://developer.hashicorp.com/terraform/language/modules/develop/refactoring |
+| `for_each` și valorile sensibile (secțiunea Limitations on values) | https://developer.hashicorp.com/terraform/language/meta-arguments/for_each |
+| `nonsensitive` | https://developer.hashicorp.com/terraform/language/functions/nonsensitive |
+| Expresia `for` | https://developer.hashicorp.com/terraform/language/expressions/for |
+| `alltrue` | https://developer.hashicorp.com/terraform/language/functions/alltrue |
+| `keys` | https://developer.hashicorp.com/terraform/language/functions/keys |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -283,6 +288,17 @@ rădăcina proiectului = ROOT MODULE        modules/url-shortener/ = CHILD MODUL
 - Trecerea de la două resurse separate la una cu `for_each` se face tot cu `moved`, de la `...route.create_link` la `...route.routes["POST /links"]`.
 - Un bloc `moved` scris **în modul** folosește adrese relative la modul, fără `module.app.`. Plan-ul le afișează cu prefix.
 - Blocurile `moved` se pot înlănțui (A → B, apoi B → C). Documentația recomandă asta ca istoric al mutărilor.
+
+### for_each cu valori sensibile (etapa 6C: mai multe emailuri)
+
+- `for_each` **nu acceptă valori `sensitive`**. Cheia apare în adresa instanței (`email["main"]`), iar Terraform afișează mereu adresele în plan. Eroarea e *„Invalid for_each argument: Sensitive values… cannot be used”*.
+- Soluția: un **map cu etichete** (`{ main = "adresa" }`). `for_each` primește doar **cheile** (etichetele), iar adresa rămâne secretă:
+  - `keys(map)` = lista cheilor;
+  - `nonsensitive(...)` scoate marcajul „sensibil”. Îl folosesc **doar** pe ce nu e secret: aici etichetele, nu emailurile.
+  - în bloc: `endpoint = var.alert_emails[each.key]` → în plan apare `(sensitive value)`.
+- **Expresia `for`** construiește o listă din alta: `[for email in values(var.alert_emails) : can(regex(..., email))]` dă `[true, true, …]`.
+- `alltrue([...])` = `true` doar dacă toate elementele sunt `true`. Cu `for`, validez **fiecare** email din map.
+- Eticheta din `terraform.tfvars` trebuie să fie **exact** cea din `moved` (`main`). Altfel planul ar șterge abonarea veche și ar crea alta nouă, neconfirmată.
 
 ### Variabile, locals, outputs, data sources
 
