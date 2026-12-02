@@ -231,6 +231,9 @@ var.aws_region ─► provider region ──────────────
 | `plan`: Planning Modes (normal, `-refresh-only`) | https://developer.hashicorp.com/terraform/cli/commands/plan |
 | Tutorial: refresh-only și drift | https://developer.hashicorp.com/terraform/tutorials/state/refresh |
 | Retenția logurilor din consolă (Change log data retention) | https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Working-with-log-groups-and-streams.html |
+| Import: prezentare (Workflows) | https://developer.hashicorp.com/terraform/language/import |
+| Blocul `import` (`to`, `id`, `for_each`) | https://developer.hashicorp.com/terraform/language/block/import |
+| ID-ul de import al unui log group (secțiunea Import) | https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_group |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -362,6 +365,21 @@ envs/prod/   root module → același modul, alte valori                        
   2. **Păstrez modificarea**: o scriu în cod. Planul devine „No changes”. Schimbarea manuală devine oficială, cu istoric în Git.
 - `terraform apply -refresh-only` doar actualizează state-ul. Codul rămâne cu valoarea veche, deci următorul `plan` ar vrea tot s-o schimbe înapoi.
 - Drift-ul dintr-un mediu nu atinge celălalt: au state-uri separate.
+
+### Import (etapa 7D)
+
+- **Import** = Terraform „adoptă” o resursă care există deja în AWS, creată de mână. N-o șterge și n-o recreează. O trece doar în state.
+- Am nevoie de **două lucruri**:
+  1. un bloc `resource` în cod, care descrie resursa;
+  2. un bloc `import { to = <adresa din cod>, id = <ID-ul din AWS> }`.
+- `id` diferă de la o resursă la alta. Îl găsesc în pagina resursei din Registry, la secțiunea **Import**. La un log group, ID-ul e **numele** lui.
+- `to` poate arăta și în modul: `module.app.aws_cloudwatch_log_group.api_access`. Blocul `import` îl pun în folderul mediului (`envs/dev/imports.tf`), fiindcă resursa manuală există doar în dev.
+- Planul arată `will be imported`, apoi rezumatul *„Plan: 1 to import, …”*. Dacă resursa din AWS diferă de cod (de exemplu retenția), același plan o și modifică (`~`).
+- Importul adoptă resursa **așa cum e**. Apoi codul câștigă, ca la drift.
+- Dacă `id` e greșit: *„Cannot import non-existent remote object”*. Nu se creează și nu se strică nimic.
+- Alternativă: `terraform plan -generate-config-out=generated.tf` scrie singur blocul `resource` pornind de la `import`. E util pentru resurse cu multe setări.
+- În `prod` nu există resursa manuală, deci același cod o **creează** (`1 to add`). Blocul `import` stă doar în `envs/dev`.
+- Un log group **nu poate fi redenumit**: un nume nou înseamnă alt log group.
 
 ### Variabile, locals, outputs, data sources
 
