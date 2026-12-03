@@ -28,17 +28,6 @@ variable "environment" {
   }
 }
 
-variable "alert_emails" {
-  description = "Email addresses that receive the alarm notifications, keyed by a short label" # e.g. { main = "..." }
-  type        = map(string)                                                                    # label => email address
-  sensitive   = true                                                                           # addresses stay hidden in plan output
-
-  validation {
-    condition     = alltrue([for email in values(var.alert_emails) : can(regex("^[^@ ]+@[^@ ]+[.][^@ ]+$", email))]) # every value looks like an email
-    error_message = "Every value in alert_emails must look like an email address, e.g. name@example.com."
-  }
-}
-
 variable "enable_duration_alarm" {
   description = "Create an extra alarm when the function gets close to its timeout" # optional resource
   type        = bool                                                                # true or false

@@ -234,6 +234,11 @@ var.aws_region ─► provider region ──────────────
 | Import: prezentare (Workflows) | https://developer.hashicorp.com/terraform/language/import |
 | Blocul `import` (`to`, `id`, `for_each`) | https://developer.hashicorp.com/terraform/language/block/import |
 | ID-ul de import al unui log group (secțiunea Import) | https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_group |
+| Parameter Store (tipuri: String, StringList, SecureString) | https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-parameter-store.html |
+| Standard vs Advanced (cost, mărime) | https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-store-advanced-parameters.html |
+| `aws ssm put-parameter` (`--type`, `--key-id`) | https://docs.aws.amazon.com/cli/latest/reference/ssm/put-parameter.html |
+| `aws_ssm_parameter` (data source) | https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/ssm_parameter |
+| `jsondecode` | https://developer.hashicorp.com/terraform/language/functions/jsondecode |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -381,6 +386,32 @@ envs/prod/   root module → același modul, alte valori                        
 - În `prod` nu există resursa manuală, deci același cod o **creează** (`1 to add`). Blocul `import` stă doar în `envs/dev`.
 - Un log group **nu poate fi redenumit**: un nume nou înseamnă alt log group.
 
+### CI/CD cu GitHub Actions și OIDC (etapa 8)
+
+```
+PR ──► GitHub Actions ──(token OIDC)──► AWS STS ──► rol „plan” (citire)   ──► fmt, validate, plan dev + prod
+merge în main ──────────(token OIDC)──► AWS STS ──► rol „apply” (proiect) ──► apply dev ──► [aprobarea mea] ──► apply prod
+emailul: SSM Parameter Store (SecureString) ◄── citit de Terraform; nu stă nici în Git, nici în GitHub
+```
+
+- **8A**: emailul se mută în **SSM Parameter Store**.
+- **8B**: `global/`: providerul OIDC și cele două roluri IAM.
+- **8C**: workflow-ul pentru PR (plan).
+- **8D**: workflow-ul după merge (apply).
+
+#### Parameter Store (8A)
+
+- **Parameter Store** = un depozit de valori cu nume, în contul AWS: `/url-shortener/dev/alert-emails`.
+- **SecureString** = valoare criptată cu KMS. Fără `--key-id`, se folosește cheia gestionată de AWS (`aws/ssm`). Toți utilizatorii din cont o pot folosi la decriptare, deci nu e nevoie de permisiuni KMS separate.
+- Parametrii **Standard** sunt gratuiți (maxim 4 KB). **Advanced** costă.
+- Pentru parole, chei API sau token-uri, AWS recomandă **Secrets Manager**. Pentru un email, Parameter Store e suficient.
+- În Terraform: `data "aws_ssm_parameter"` citește valoarea (`.value` e marcată sensibilă), iar `jsondecode(...)` transformă textul JSON `{"main":"…"}` într-un map.
+- Numele care încep cu `/` trebuie protejate în Git Bash: `MSYS_NO_PATHCONV=1 aws ssm …`. Altfel Bash le transformă în căi Windows.
+- După mutare, `terraform.tfvars` nu mai e necesar. Emailul stă doar în AWS (și în state, ca înainte).
+- În Registry există două pagini cu același nume. **Resource** `aws_ssm_parameter` creează parametrul și cere `name` + `type`. **Data source** `aws_ssm_parameter` doar citește și cere doar `name`; `type` vine înapoi ca atribut.
+- Validarea emailului a rămas doar în **modul** (`modules/url-shortener/variables.tf`). Rulează la `plan`, după ce SSM e citit. `validate` nu o poate verifica, pentru că nu citește din AWS.
+- Atenție: `parameters.tf` stă în `envs/<mediu>/`, nu în modul. Pus din greșeală în modul, SSM era citit de **două ori** (`module.app.data.aws_ssm_parameter…`), iar `prod` nu-și găsea data source-ul.
+
 ### Variabile, locals, outputs, data sources
 
 - **`variable`**: o valoare de intrare, care se poate schimba fără să editezi codul. Are `type`, `description`, `default` și, opțional, `validation`. Se folosește cu `var.nume`.
@@ -437,6 +468,7 @@ Ultima sursă câștigă.
 - `regex(tipar, text)`: verifică textul după un tipar; **dă eroare** dacă nu se potrivește. `^` = început, `$` = sfârșit, `[a-z0-9-]` = un caracter permis, `+` = unul sau mai multe.
 - `can(expresie)`: `true` dacă expresia merge, `false` dacă dă eroare. Se folosește des cu `regex` în `validation`.
 - `\"` = ghilimele în interiorul unui text.
+- `jsondecode(text)`: text JSON → valoare Terraform (map, listă). Inversa e `jsonencode`. Se testează în `terraform console`.
 
 ### Graful de dependențe
 
