@@ -9,3 +9,8 @@ output "plan_role_arn" {
   description = "Role assumed by the pull request workflow"
   value       = aws_iam_role.plan.arn
 }
+
+output "apply_role_arn" {
+  description = "Role assumed by the deploy workflow (environments dev and prod)"
+  value       = aws_iam_role.apply.arn
+}

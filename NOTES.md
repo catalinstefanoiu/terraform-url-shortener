@@ -244,6 +244,10 @@ var.aws_region ─► provider region ──────────────
 | `aws_iam_openid_connect_provider` | https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_openid_connect_provider |
 | Politica AWS `ReadOnlyAccess` | https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ReadOnlyAccess.html |
 | Lock-ul S3 (`use_lockfile`) și permisiunile lui | https://developer.hashicorp.com/terraform/language/backend/s3 |
+| Condiții cu mai multe chei sau valori (ȘI / SAU) | https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-logic-multiple-context-keys-or-values.html |
+| `iam:PassRole` și `iam:PassedToService` | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_passrole.html |
+| Acțiuni, resurse și ARN-uri pe servicii (Service Authorization Reference) | https://docs.aws.amazon.com/service-authorization/latest/reference/reference_policies_actions-resources-contextkeys.html |
+| Permissions boundaries | https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -428,6 +432,16 @@ emailul: SSM Parameter Store (SecureString) ◄── citit de Terraform; nu st�
 - `sub` după eveniment: `…:pull_request` (PR), `…:environment:dev` (job cu environment; are prioritate), `…:ref:refs/heads/main` (branch).
 - Rolul **plan**: `ReadOnlyAccess` (politică AWS) + voie să scrie/șteargă doar fișierele de lock `dev/…tflock` și `prod/…tflock`.
 - Numele rolurilor CI încep cu `github-actions-`, nu cu `url-shortener-`, ca rolul „apply” (8B-2) să nu se poată modifica singur.
+- Logica în `Condition`: **chei diferite** (`aud`, `sub`) = **ȘI**; **mai multe valori** în aceeași cheie = **SAU**. Cuvintele „și”/„sau” nu apar în JSON, sunt implicite.
+
+#### Rolul „apply” (8B-2)
+
+- Trust: `sub` = `…:environment:dev` **SAU** `…:environment:prod`. Doar job-urile care folosesc un GitHub Environment.
+- Permisiuni (inline, `deploy-url-shortener`): limitate **după nume** la `url-shortener-*` (tabele, funcții, roluri, topic-uri, alarme, log groups, parametri `/url-shortener/*`), dar largi **după acțiune** (`dynamodb:*`, `lambda:*` …). IAM are o listă explicită de acțiuni.
+- `iam:PassRole` doar către `lambda.amazonaws.com` (condiția `iam:PassedToService`).
+- API Gateway: ID-urile sunt aleatorii, deci limita e „toate HTTP API-urile din eu-north-1”.
+- State: citire/scriere doar `dev/*` și `prod/*`, **niciodată** `global/*`.
+- Limită cunoscută: rolul poate scrie orice politică pe rolurile `url-shortener-*`, deci în teorie își poate lărgi drepturile prin Lambda. Protecția: rulează doar din `main` (după merge), prod cere aprobarea mea. Soluția completă = **permissions boundary** (idee pentru etapa 9).
 
 ### Variabile, locals, outputs, data sources
 
