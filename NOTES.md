@@ -234,6 +234,32 @@ var.aws_region ─► provider region ──────────────
 | Import: prezentare (Workflows) | https://developer.hashicorp.com/terraform/language/import |
 | Blocul `import` (`to`, `id`, `for_each`) | https://developer.hashicorp.com/terraform/language/block/import |
 | ID-ul de import al unui log group (secțiunea Import) | https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_group |
+| Parameter Store (tipuri: String, StringList, SecureString) | https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-parameter-store.html |
+| Standard vs Advanced (cost, mărime) | https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-store-advanced-parameters.html |
+| `aws ssm put-parameter` (`--type`, `--key-id`) | https://docs.aws.amazon.com/cli/latest/reference/ssm/put-parameter.html |
+| `aws_ssm_parameter` (data source) | https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/ssm_parameter |
+| `jsondecode` | https://developer.hashicorp.com/terraform/language/functions/jsondecode |
+| GitHub OIDC în AWS (URL provider, audiență, trust policy) | https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws |
+| GitHub OIDC: formatul `sub` (environment, pull_request, imutabil) | https://docs.github.com/en/actions/reference/security/oidc |
+| `aws_iam_openid_connect_provider` | https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_openid_connect_provider |
+| Politica AWS `ReadOnlyAccess` | https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ReadOnlyAccess.html |
+| Lock-ul S3 (`use_lockfile`) și permisiunile lui | https://developer.hashicorp.com/terraform/language/backend/s3 |
+| Condiții cu mai multe chei sau valori (ȘI / SAU) | https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-logic-multiple-context-keys-or-values.html |
+| `iam:PassRole` și `iam:PassedToService` | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_passrole.html |
+| Acțiuni, resurse și ARN-uri pe servicii (Service Authorization Reference) | https://docs.aws.amazon.com/service-authorization/latest/reference/reference_policies_actions-resources-contextkeys.html |
+| Permissions boundaries | https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html |
+| `aws iam simulate-principal-policy` (simulatorul de politici) | https://docs.aws.amazon.com/cli/latest/reference/iam/simulate-principal-policy.html |
+| GitHub Environments: pașii din UI | https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments |
+| Regulile unui environment (branch-uri, reviewers, bypass) | https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments |
+| Aprobarea workflow-urilor din fork-uri | https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository |
+| API-ul REST pentru environments (`gh api …/environments`) | https://docs.github.com/en/rest/deployments/environments |
+| Sintaxa workflow-urilor GitHub Actions | https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax |
+| OIDC cu AWS în GitHub Actions | https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws |
+| `aws-actions/configure-aws-credentials` | https://github.com/aws-actions/configure-aws-credentials |
+| `hashicorp/setup-terraform` | https://github.com/hashicorp/setup-terraform |
+| `environment` și `needs` într-un job | https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idenvironment |
+| Aprobarea unui deployment (Review deployments) | https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments |
+| `terraform apply` cu plan salvat | https://developer.hashicorp.com/terraform/cli/commands/apply |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -381,6 +407,91 @@ envs/prod/   root module → același modul, alte valori                        
 - În `prod` nu există resursa manuală, deci același cod o **creează** (`1 to add`). Blocul `import` stă doar în `envs/dev`.
 - Un log group **nu poate fi redenumit**: un nume nou înseamnă alt log group.
 
+### CI/CD cu GitHub Actions și OIDC (etapa 8)
+
+```
+PR ──► GitHub Actions ──(token OIDC)──► AWS STS ──► rol „plan” (citire)   ──► fmt, validate, plan dev + prod
+merge în main ──────────(token OIDC)──► AWS STS ──► rol „apply” (proiect) ──► apply dev ──► [aprobarea mea] ──► apply prod
+emailul: SSM Parameter Store (SecureString) ◄── citit de Terraform; nu stă nici în Git, nici în GitHub
+```
+
+- **8A**: emailul se mută în **SSM Parameter Store**.
+- **8B**: `global/`: providerul OIDC și cele două roluri IAM.
+- **8C**: workflow-ul pentru PR (plan).
+- **8D**: workflow-ul după merge (apply).
+
+#### Parameter Store (8A)
+
+- **Parameter Store** = un depozit de valori cu nume, în contul AWS: `/url-shortener/dev/alert-emails`.
+- **SecureString** = valoare criptată cu KMS. Fără `--key-id`, se folosește cheia gestionată de AWS (`aws/ssm`). Toți utilizatorii din cont o pot folosi la decriptare, deci nu e nevoie de permisiuni KMS separate.
+- Parametrii **Standard** sunt gratuiți (maxim 4 KB). **Advanced** costă.
+- Pentru parole, chei API sau token-uri, AWS recomandă **Secrets Manager**. Pentru un email, Parameter Store e suficient.
+- În Terraform: `data "aws_ssm_parameter"` citește valoarea (`.value` e marcată sensibilă), iar `jsondecode(...)` transformă textul JSON `{"main":"…"}` într-un map.
+- Numele care încep cu `/` trebuie protejate în Git Bash: `MSYS_NO_PATHCONV=1 aws ssm …`. Altfel Bash le transformă în căi Windows.
+- După mutare, `terraform.tfvars` nu mai e necesar. Emailul stă doar în AWS (și în state, ca înainte).
+- În Registry există două pagini cu același nume. **Resource** `aws_ssm_parameter` creează parametrul și cere `name` + `type`. **Data source** `aws_ssm_parameter` doar citește și cere doar `name`; `type` vine înapoi ca atribut.
+- Validarea emailului a rămas doar în **modul** (`modules/url-shortener/variables.tf`). Rulează la `plan`, după ce SSM e citit. `validate` nu o poate verifica, pentru că nu citește din AWS.
+- Atenție: `parameters.tf` stă în `envs/<mediu>/`, nu în modul. Pus din greșeală în modul, SSM era citit de **două ori** (`module.app.data.aws_ssm_parameter…`), iar `prod` nu-și găsea data source-ul.
+
+#### OIDC și rolul „plan” (8B)
+
+- `global/` = al treilea root, pentru resursele comune ambelor medii: providerul OIDC și rolurile pentru GitHub Actions. Are state-ul lui (`global/terraform.tfstate`) și îl aplic **doar eu, local**, niciodată din CI.
+- **Providerul OIDC** (`token.actions.githubusercontent.com`, audiența `sts.amazonaws.com`) îi spune contului AWS: „am încredere în biletele semnate de GitHub”. Unul singur pe cont, pentru același URL.
+- Thumbprint-ul nu mai e necesar pentru GitHub: AWS verifică certificatul cu propria listă de autorități (CA). Dacă nu-l dai, AWS completează singur unul (apare în consolă), dar nu-l folosește.
+- În consolă: IAM → **Identity providers** (providerul), IAM → **Roles** → tab-urile **Permissions** și **Trust relationships**. IAM e global: în dreapta sus scrie „Global”, nu o regiune.
+- **Trust policy** = cine are voie să preia rolul. Condiții: `aud` = `sts.amazonaws.com` și `sub` = exact identitatea job-ului.
+- Formatul `sub`: repo-urile create după **15 iulie 2026** au format **imutabil**, cu ID-uri: `repo:catalinstefanoiu@126771145/terraform-url-shortener@1455251711:pull_request`. Prefixul real se vede cu `gh api repos/<owner>/<repo>/actions/oidc/customization/sub`. Exemplele vechi (`repo:owner/repo:…`) nu s-ar potrivi.
+- `sub` după eveniment: `…:pull_request` (PR), `…:environment:dev` (job cu environment; are prioritate), `…:ref:refs/heads/main` (branch).
+- Rolul **plan**: `ReadOnlyAccess` (politică AWS) + voie să scrie/șteargă doar fișierele de lock `dev/…tflock` și `prod/…tflock`.
+- Numele rolurilor CI încep cu `github-actions-`, nu cu `url-shortener-`, ca rolul „apply” (8B-2) să nu se poată modifica singur.
+- Logica în `Condition`: **chei diferite** (`aud`, `sub`) = **ȘI**; **mai multe valori** în aceeași cheie = **SAU**. Cuvintele „și”/„sau” nu apar în JSON, sunt implicite.
+
+#### Rolul „apply” (8B-2)
+
+- Trust: `sub` = `…:environment:dev` **SAU** `…:environment:prod`. Doar job-urile care folosesc un GitHub Environment.
+- Permisiuni (inline, `deploy-url-shortener`): limitate **după nume** la `url-shortener-*` (tabele, funcții, roluri, topic-uri, alarme, log groups, parametri `/url-shortener/*`), dar largi **după acțiune** (`dynamodb:*`, `lambda:*` …). IAM are o listă explicită de acțiuni.
+- `iam:PassRole` doar către `lambda.amazonaws.com` (condiția `iam:PassedToService`).
+- API Gateway: ID-urile sunt aleatorii, deci limita e „toate HTTP API-urile din eu-north-1”.
+- State: citire/scriere doar `dev/*` și `prod/*`, **niciodată** `global/*`.
+- Verificare fără să rulez nimic cu rolul: `aws iam simulate-principal-policy --policy-source-arn <rol> --action-names <acțiune> --resource-arns <arn>` → `allowed` sau `implicitDeny` (refuzat pentru că nicio regulă nu permite).
+- Limită cunoscută: rolul poate scrie orice politică pe rolurile `url-shortener-*`, deci în teorie își poate lărgi drepturile prin Lambda. Protecția: rulează doar din `main` (după merge), prod cere aprobarea mea. Soluția completă = **permissions boundary** (idee pentru etapa 9).
+
+#### Porțile dev și prod (8C-1)
+
+- Un **GitHub Environment** e o „poartă” setată în GitHub (Settings → Environments), nu în cod. Un job cu `environment: dev` pornește doar după ce trece regulile porții; abia atunci token-ul OIDC are `sub = …:environment:dev`, adică ce cere rolul apply.
+- De ce înaintea workflow-ului: un environment care nu există e creat automat, **fără reguli**, la prima folosire. Am închis poarta înainte să existe drumul.
+- `dev`: regula de branch `main` (Selected branches and tags). Se compară cu `GITHUB_REF`: `refs/heads/main` după merge trece, `refs/pull/<nr>/merge` dintr-un PR nu.
+- `prod`: aceeași regulă `main` + **Required reviewers** = eu. Jobul stă în „Waiting” până aprob. „Prevent self-review” e oprit, altfel nu mi-aș putea aproba propriul deploy.
+- La amândouă am debifat „Allow administrators to bypass…” (implicit e bifat), ca regulile să se aplice și mie. Atenție: bifa se salvează doar cu butonul „Save protection rules”, separat de regula de branch.
+- Fără environment secrets: cu OIDC nu există chei de păstrat.
+- Fork-uri: Settings → Actions → General → „Require approval for all external contributors”. Un PR dintr-un fork nu rulează nimic până nu apăs „Approve and run”.
+- Verificare (doar citire): `gh api repos/<owner>/<repo>/environments --jq '.environments[] | {name, can_admins_bypass, rules: [.protection_rules[].type]}'` → dev `["branch_policy"]`, prod `["required_reviewers","branch_policy"]`, ambele `can_admins_bypass: false`.
+- Jobul de plan (8C-2) **nu** folosește environment, deci `sub = …:pull_request` → primește doar rolul plan.
+
+#### Workflow-ul de plan (8C-2)
+
+- Fișier: `.github/workflows/plan.yml`. Pornește la fiecare `pull_request` către `main` și rulează o dată pentru `dev` și o dată pentru `prod` (`matrix`).
+- Pași: checkout → Node 24 → `npm ci` + typecheck + build (`dist/` nu e în Git) → Terraform 1.17.1 → `fmt -check` → rolul plan prin OIDC → `init` → `validate` → `plan`.
+- `permissions: id-token: write` = workflow-ul poate cere token-ul OIDC. Fără chei AWS în GitHub.
+- `if: …head.repo.full_name == github.repository` = PR-urile din fork-uri nu rulează job-ul.
+- `concurrency` per PR + `cancel-in-progress` = un push nou anulează rularea veche.
+- Primul rezultat (PR #6): ambele job-uri verzi, „Assuming role with OIDC”, „No changes” la dev și la prod → același cod pe Linux ca pe Windows, inclusiv zip-ul Lambda.
+- YAML: nivelul e dat de spații (fără tab-uri). `steps:` trebuie să fie în interiorul job-ului; `matrix:` sub `strategy:`.
+- VS Code: punctul ● pe tab = modificări nesalvate; dacă fișierul s-a schimbat pe disc, „File: Revert File” îl reîncarcă.
+- Logurile sunt publice (repo public); valorile `sensitive` apar ca `(sensitive value)`.
+
+#### Workflow-ul de apply (8D)
+
+- Fișier: `.github/workflows/apply.yml`. Pornește la `push` pe `main` (un merge de PR e un push) sau de mână (`workflow_dispatch`, butonul „Run workflow”). Nu pornește dacă s-au schimbat doar `**.md` sau `docs/**` (`paths-ignore`).
+- Două job-uri: `dev` (`environment: dev`) și `prod` (`environment: prod`, `needs: dev`). Prod pornește doar dacă dev a reușit și doar după ce aprob eu („Review deployments” → „Approve and deploy”).
+- `environment:` e cheia: abia cu el token-ul are `sub = …:environment:dev|prod` și primește rolul apply.
+- `plan -out=tfplan` apoi `apply tfplan`: se aplică exact planul din log, fără „yes”. Dacă AWS s-a schimbat între timp, Terraform refuză planul vechi.
+- `concurrency: terraform-apply` cu `cancel-in-progress: false`: niciodată două apply-uri deodată și nu se oprește un apply la jumătate; următorul așteaptă la coadă.
+- Aprob prod înainte să-i văd planul în rulare, deci planul de prod îl citesc în PR (`plan (prod)`) înainte de merge.
+- Un workflow nou cu `push` pe `main` apare în Actions abia după ce ajunge pe `main` (`gh run list --workflow terraform-apply` nu-l găsește înainte de merge).
+- Simulatorul IAM nu poate evalua `sns:GetSubscriptionAttributes` (refuză chiar și cu `"Resource": "*"` dacă îi dau un ARN). Primul apply real pe dev e testul adevărat.
+- Idee pentru etapa 9: pașii comuni dev/prod într-un *reusable workflow* (`workflow_call`).
+
 ### Variabile, locals, outputs, data sources
 
 - **`variable`**: o valoare de intrare, care se poate schimba fără să editezi codul. Are `type`, `description`, `default` și, opțional, `validation`. Se folosește cu `var.nume`.
@@ -437,6 +548,7 @@ Ultima sursă câștigă.
 - `regex(tipar, text)`: verifică textul după un tipar; **dă eroare** dacă nu se potrivește. `^` = început, `$` = sfârșit, `[a-z0-9-]` = un caracter permis, `+` = unul sau mai multe.
 - `can(expresie)`: `true` dacă expresia merge, `false` dacă dă eroare. Se folosește des cu `regex` în `validation`.
 - `\"` = ghilimele în interiorul unui text.
+- `jsondecode(text)`: text JSON → valoare Terraform (map, listă). Inversa e `jsonencode`. Se testează în `terraform console`.
 
 ### Graful de dependențe
 
