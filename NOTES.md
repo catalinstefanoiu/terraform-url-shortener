@@ -253,6 +253,10 @@ var.aws_region ─► provider region ──────────────
 | Regulile unui environment (branch-uri, reviewers, bypass) | https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments |
 | Aprobarea workflow-urilor din fork-uri | https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository |
 | API-ul REST pentru environments (`gh api …/environments`) | https://docs.github.com/en/rest/deployments/environments |
+| Sintaxa workflow-urilor GitHub Actions | https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax |
+| OIDC cu AWS în GitHub Actions | https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws |
+| `aws-actions/configure-aws-credentials` | https://github.com/aws-actions/configure-aws-credentials |
+| `hashicorp/setup-terraform` | https://github.com/hashicorp/setup-terraform |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -460,6 +464,18 @@ emailul: SSM Parameter Store (SecureString) ◄── citit de Terraform; nu st�
 - Fork-uri: Settings → Actions → General → „Require approval for all external contributors”. Un PR dintr-un fork nu rulează nimic până nu apăs „Approve and run”.
 - Verificare (doar citire): `gh api repos/<owner>/<repo>/environments --jq '.environments[] | {name, can_admins_bypass, rules: [.protection_rules[].type]}'` → dev `["branch_policy"]`, prod `["required_reviewers","branch_policy"]`, ambele `can_admins_bypass: false`.
 - Jobul de plan (8C-2) **nu** folosește environment, deci `sub = …:pull_request` → primește doar rolul plan.
+
+#### Workflow-ul de plan (8C-2)
+
+- Fișier: `.github/workflows/plan.yml`. Pornește la fiecare `pull_request` către `main` și rulează o dată pentru `dev` și o dată pentru `prod` (`matrix`).
+- Pași: checkout → Node 24 → `npm ci` + typecheck + build (`dist/` nu e în Git) → Terraform 1.17.1 → `fmt -check` → rolul plan prin OIDC → `init` → `validate` → `plan`.
+- `permissions: id-token: write` = workflow-ul poate cere token-ul OIDC. Fără chei AWS în GitHub.
+- `if: …head.repo.full_name == github.repository` = PR-urile din fork-uri nu rulează job-ul.
+- `concurrency` per PR + `cancel-in-progress` = un push nou anulează rularea veche.
+- Primul rezultat (PR #6): ambele job-uri verzi, „Assuming role with OIDC”, „No changes” la dev și la prod → același cod pe Linux ca pe Windows, inclusiv zip-ul Lambda.
+- YAML: nivelul e dat de spații (fără tab-uri). `steps:` trebuie să fie în interiorul job-ului; `matrix:` sub `strategy:`.
+- VS Code: punctul ● pe tab = modificări nesalvate; dacă fișierul s-a schimbat pe disc, „File: Revert File” îl reîncarcă.
+- Logurile sunt publice (repo public); valorile `sensitive` apar ca `(sensitive value)`.
 
 ### Variabile, locals, outputs, data sources
 

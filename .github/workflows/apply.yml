@@ -1,0 +1,112 @@
+name: terraform-apply
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: terraform-apply
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "true"
+  AWS_REGION: eu-north-1
+  APPLY_ROLE_ARN: arn:aws:iam::145050022460:role/github-actions-url-shortener-apply
+
+jobs:
+  dev:
+    name: apply (dev)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: dev
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Build the Lambda bundle
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.1
+          terraform_wrapper: false
+
+      - name: Get AWS credentials (apply role)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform init
+        run: terraform -chdir=envs/dev init -input=false
+
+      - name: terraform plan
+        run: terraform -chdir=envs/dev plan -input=false -no-color -lock-timeout=120s -out=tfplan
+
+      - name: terraform apply
+        run: terraform -chdir=envs/dev apply -input=false -no-color -lock-timeout=120s tfplan
+
+  prod:
+    name: apply (prod)
+    needs: dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: prod
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Build the Lambda bundle
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.1
+          terraform_wrapper: false
+
+      - name: Get AWS credentials (apply role)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform init
+        run: terraform -chdir=envs/prod init -input=false
+
+      - name: terraform plan
+        run: terraform -chdir=envs/prod plan -input=false -no-color -lock-timeout=120s -out=tfplan
+
+      - name: terraform apply
+        run: terraform -chdir=envs/prod apply -input=false -no-color -lock-timeout=120s tfplan
