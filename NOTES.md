@@ -257,6 +257,9 @@ var.aws_region ─► provider region ──────────────
 | OIDC cu AWS în GitHub Actions | https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws |
 | `aws-actions/configure-aws-credentials` | https://github.com/aws-actions/configure-aws-credentials |
 | `hashicorp/setup-terraform` | https://github.com/hashicorp/setup-terraform |
+| `environment` și `needs` într-un job | https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idenvironment |
+| Aprobarea unui deployment (Review deployments) | https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments |
+| `terraform apply` cu plan salvat | https://developer.hashicorp.com/terraform/cli/commands/apply |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -476,6 +479,18 @@ emailul: SSM Parameter Store (SecureString) ◄── citit de Terraform; nu st�
 - YAML: nivelul e dat de spații (fără tab-uri). `steps:` trebuie să fie în interiorul job-ului; `matrix:` sub `strategy:`.
 - VS Code: punctul ● pe tab = modificări nesalvate; dacă fișierul s-a schimbat pe disc, „File: Revert File” îl reîncarcă.
 - Logurile sunt publice (repo public); valorile `sensitive` apar ca `(sensitive value)`.
+
+#### Workflow-ul de apply (8D)
+
+- Fișier: `.github/workflows/apply.yml`. Pornește la `push` pe `main` (un merge de PR e un push) sau de mână (`workflow_dispatch`, butonul „Run workflow”). Nu pornește dacă s-au schimbat doar `**.md` sau `docs/**` (`paths-ignore`).
+- Două job-uri: `dev` (`environment: dev`) și `prod` (`environment: prod`, `needs: dev`). Prod pornește doar dacă dev a reușit și doar după ce aprob eu („Review deployments” → „Approve and deploy”).
+- `environment:` e cheia: abia cu el token-ul are `sub = …:environment:dev|prod` și primește rolul apply.
+- `plan -out=tfplan` apoi `apply tfplan`: se aplică exact planul din log, fără „yes”. Dacă AWS s-a schimbat între timp, Terraform refuză planul vechi.
+- `concurrency: terraform-apply` cu `cancel-in-progress: false`: niciodată două apply-uri deodată și nu se oprește un apply la jumătate; următorul așteaptă la coadă.
+- Aprob prod înainte să-i văd planul în rulare, deci planul de prod îl citesc în PR (`plan (prod)`) înainte de merge.
+- Un workflow nou cu `push` pe `main` apare în Actions abia după ce ajunge pe `main` (`gh run list --workflow terraform-apply` nu-l găsește înainte de merge).
+- Simulatorul IAM nu poate evalua `sns:GetSubscriptionAttributes` (refuză chiar și cu `"Resource": "*"` dacă îi dau un ARN). Primul apply real pe dev e testul adevărat.
+- Idee pentru etapa 9: pașii comuni dev/prod într-un *reusable workflow* (`workflow_call`).
 
 ### Variabile, locals, outputs, data sources
 
