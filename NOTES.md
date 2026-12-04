@@ -248,6 +248,11 @@ var.aws_region ─► provider region ──────────────
 | `iam:PassRole` și `iam:PassedToService` | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_passrole.html |
 | Acțiuni, resurse și ARN-uri pe servicii (Service Authorization Reference) | https://docs.aws.amazon.com/service-authorization/latest/reference/reference_policies_actions-resources-contextkeys.html |
 | Permissions boundaries | https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html |
+| `aws iam simulate-principal-policy` (simulatorul de politici) | https://docs.aws.amazon.com/cli/latest/reference/iam/simulate-principal-policy.html |
+| GitHub Environments: pașii din UI | https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments |
+| Regulile unui environment (branch-uri, reviewers, bypass) | https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments |
+| Aprobarea workflow-urilor din fork-uri | https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository |
+| API-ul REST pentru environments (`gh api …/environments`) | https://docs.github.com/en/rest/deployments/environments |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -441,7 +446,20 @@ emailul: SSM Parameter Store (SecureString) ◄── citit de Terraform; nu st�
 - `iam:PassRole` doar către `lambda.amazonaws.com` (condiția `iam:PassedToService`).
 - API Gateway: ID-urile sunt aleatorii, deci limita e „toate HTTP API-urile din eu-north-1”.
 - State: citire/scriere doar `dev/*` și `prod/*`, **niciodată** `global/*`.
+- Verificare fără să rulez nimic cu rolul: `aws iam simulate-principal-policy --policy-source-arn <rol> --action-names <acțiune> --resource-arns <arn>` → `allowed` sau `implicitDeny` (refuzat pentru că nicio regulă nu permite).
 - Limită cunoscută: rolul poate scrie orice politică pe rolurile `url-shortener-*`, deci în teorie își poate lărgi drepturile prin Lambda. Protecția: rulează doar din `main` (după merge), prod cere aprobarea mea. Soluția completă = **permissions boundary** (idee pentru etapa 9).
+
+#### Porțile dev și prod (8C-1)
+
+- Un **GitHub Environment** e o „poartă” setată în GitHub (Settings → Environments), nu în cod. Un job cu `environment: dev` pornește doar după ce trece regulile porții; abia atunci token-ul OIDC are `sub = …:environment:dev`, adică ce cere rolul apply.
+- De ce înaintea workflow-ului: un environment care nu există e creat automat, **fără reguli**, la prima folosire. Am închis poarta înainte să existe drumul.
+- `dev`: regula de branch `main` (Selected branches and tags). Se compară cu `GITHUB_REF`: `refs/heads/main` după merge trece, `refs/pull/<nr>/merge` dintr-un PR nu.
+- `prod`: aceeași regulă `main` + **Required reviewers** = eu. Jobul stă în „Waiting” până aprob. „Prevent self-review” e oprit, altfel nu mi-aș putea aproba propriul deploy.
+- La amândouă am debifat „Allow administrators to bypass…” (implicit e bifat), ca regulile să se aplice și mie. Atenție: bifa se salvează doar cu butonul „Save protection rules”, separat de regula de branch.
+- Fără environment secrets: cu OIDC nu există chei de păstrat.
+- Fork-uri: Settings → Actions → General → „Require approval for all external contributors”. Un PR dintr-un fork nu rulează nimic până nu apăs „Approve and run”.
+- Verificare (doar citire): `gh api repos/<owner>/<repo>/environments --jq '.environments[] | {name, can_admins_bypass, rules: [.protection_rules[].type]}'` → dev `["branch_policy"]`, prod `["required_reviewers","branch_policy"]`, ambele `can_admins_bypass: false`.
+- Jobul de plan (8C-2) **nu** folosește environment, deci `sub = …:pull_request` → primește doar rolul plan.
 
 ### Variabile, locals, outputs, data sources
 

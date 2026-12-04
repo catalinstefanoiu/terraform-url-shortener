@@ -1,0 +1,71 @@
+name: terraform-plan
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: plan-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  TF_IN_AUTOMATION: "true"
+  AWS_REGION: eu-north-1
+  PLAN_ROLE_ARN: arn:aws:iam::145050022460:role/github-actions-url-shortener-plan
+
+jobs:
+  plan:
+    name: plan (${{ matrix.stack }})
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [dev, prod]
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Build the Lambda bundle
+        working-directory: app
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.1
+          terraform_wrapper: false
+
+      - name: Check formatting
+        run: terraform fmt -check -recursive
+
+      - name: Get AWS credentials (plan role)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.PLAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform init
+        run: terraform -chdir=envs/${{ matrix.stack }} init -input=false
+
+      - name: terraform validate
+        run: terraform -chdir=envs/${{ matrix.stack }} validate -no-color
+
+      - name: terraform plan
+        run: terraform -chdir=envs/${{ matrix.stack }} plan -input=false -no-color -lock-timeout=120s
