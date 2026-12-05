@@ -260,6 +260,10 @@ var.aws_region ─► provider region ──────────────
 | `environment` și `needs` într-un job | https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idenvironment |
 | Aprobarea unui deployment (Review deployments) | https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments |
 | `terraform apply` cu plan salvat | https://developer.hashicorp.com/terraform/cli/commands/apply |
+| TFLint | https://github.com/terraform-linters/tflint |
+| Configurația TFLint (`.tflint.hcl`) | https://github.com/terraform-linters/tflint/blob/master/docs/user-guide/config.md |
+| Regulile Terraform din TFLint | https://github.com/terraform-linters/tflint-ruleset-terraform/blob/main/docs/rules/README.md |
+| Regulile AWS din TFLint | https://github.com/terraform-linters/tflint-ruleset-aws/blob/master/docs/rules/README.md |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -491,6 +495,37 @@ emailul: SSM Parameter Store (SecureString) ◄── citit de Terraform; nu st�
 - Un workflow nou cu `push` pe `main` apare în Actions abia după ce ajunge pe `main` (`gh run list --workflow terraform-apply` nu-l găsește înainte de merge).
 - Simulatorul IAM nu poate evalua `sns:GetSubscriptionAttributes` (refuză chiar și cu `"Resource": "*"` dacă îi dau un ARN). Primul apply real pe dev e testul adevărat.
 - Idee pentru etapa 9: pașii comuni dev/prod într-un *reusable workflow* (`workflow_call`).
+
+- Primul apply din CI (PR #6, 2026-12-04): `apply (dev)` automat, `apply (prod)` după aprobare („First deploy to prod”); ambele „Apply complete! 0 added, 0 changed, 0 destroyed”. ID-ul rolului din log diferă de cel de la plan → a primit rolul apply.
+
+#### Schimbări doar pe dev, fără prod
+
+| Vrei | Cum |
+|---|---|
+| ceva ce rămâne doar pe dev, permanent | o setare în `envs/dev/settings.auto.tfvars` (cum e `enable_duration_alarm`), iar prod rămâne cu valoarea lui. Planul de prod arată „No changes”, așa că aprobarea nu strică nimic |
+| să încerci rapid ceva pe dev, din branch | `terraform apply` local din `envs/dev`, de pe branch-ul tău, cum făceam înainte de CI |
+
+- Apply-ul local rămâne în dev doar până la următorul merge: apply-ul din GitHub aduce dev înapoi la ce e pe `main`.
+- Dacă totuși nu vreau ca un merge să ajungă în prod: **Reject**, nu las rularea în „Waiting”. O rulare care așteaptă aprobarea ține ocupat grupul `concurrency`, iar următorul deploy (inclusiv dev) stă la coadă în spatele ei.
+- Prod nu sare peste modificări, le **adună**: planul de prod compară `main` cu ce rulează în prod. După mai multe Reject, următoarea aprobare aplică tot ce s-a strâns, deci citesc `plan (prod)` înainte.
+- Regula de bază: `main` = ce poate ajunge în prod.
+
+### Calitate (etapa 9)
+
+#### TFLint (9A)
+
+- `terraform validate` verifică dacă e scris corect; **TFLint** verifică dacă are sens (provider declarat degeaba, modul fără `required_version`, runtime Lambda inexistent etc.). Citește doar fișierele, nu se conectează la AWS.
+- Instalare: `winget install --id TerraformLinters.tflint -e`. După instalare trebuie repornit **tot VS Code** (terminalele lui primesc PATH-ul de la pornirea VS Code, un tab nou nu ajunge).
+- Două configurații:
+  - `.tflint.hcl`: regulile Terraform (presetul `recommended` + documented_variables/outputs, naming_convention, unused_required_providers). Local + CI.
+  - `.tflint-aws.hcl`: doar pluginul AWS (`tflint-ruleset-aws` 0.50.0). Doar în CI: pe Windows, **Smart App Control** blochează pluginul nesemnat („An Application Control policy has blocked this file”). Smart App Control rămâne pornit (odată oprit nu se mai poate reporni fără reinstalare).
+- Rulare: `tflint --recursive --config "$(pwd)/.tflint.hcl"`. Cu `--recursive`, o cale relativă la `--config` e căutată în fiecare folder, de aceea calea completă.
+- Fără output = nicio problemă. Codul de ieșire: `0` ok, `2` probleme găsite, `1` eroare (`echo $?`).
+- Ce a găsit la prima rulare și ce am făcut:
+  - `archive` declarat în `envs/*/versions.tf` dar folosit doar în modul → scos din root; Terraform adună singur providerii ceruți de module, lock file-ul îl păstrează.
+  - modulul fără `required_version` → adăugat `>= 1.10`.
+  - blocul `/* */` din `apigateway.tf` (regula `terraform_comment_syntax`) → îl păstrez intenționat, deci regula nu e pornită.
+- După modificări: `terraform plan` → „No changes” la dev și prod (doar declarații, nicio resursă).
 
 ### Variabile, locals, outputs, data sources
 
