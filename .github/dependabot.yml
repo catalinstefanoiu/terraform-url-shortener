@@ -1,0 +1,59 @@
+# Dependabot: opens a pull request when a new version of a dependency is released.
+# Read from the default branch (main), so it starts working after this PR is merged.
+version: 2
+
+updates:
+  # GitHub Actions used in .github/workflows (pinned to commit SHAs).
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "Europe/Bucharest"
+    cooldown:
+      default-days: 7 # a new release must be a week old: time for a bad release to be caught
+    groups:
+      actions:
+        patterns: ["*"] # all action updates in one pull request
+    commit-message:
+      prefix: "ci"
+
+  # Terraform providers (aws, archive): the version constraints and every lock file.
+  - package-ecosystem: "terraform"
+    directories:
+      - "/envs/dev"
+      - "/envs/prod"
+      - "/modules/url-shortener"
+      - "/global"
+      - "/bootstrap"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "Europe/Bucharest"
+    cooldown:
+      default-days: 7
+    groups:
+      providers:
+        patterns: ["*"]
+        group-by: dependency-name # one pull request per provider, covering all the folders above
+    commit-message:
+      prefix: "terraform"
+
+  # npm packages of the Lambda code.
+  - package-ecosystem: "npm"
+    directory: "/app"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "Europe/Bucharest"
+    cooldown:
+      default-days: 7
+      semver-major-days: 30 # major versions can break things: wait a month
+    groups:
+      npm-minor-and-patch:
+        update-types: ["minor", "patch"] # small updates together; each major gets its own pull request
+    commit-message:
+      prefix: "npm"
