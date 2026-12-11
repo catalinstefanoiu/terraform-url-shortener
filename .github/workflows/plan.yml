@@ -18,8 +18,48 @@ env:
   PLAN_ROLE_ARN: arn:aws:iam::145050022460:role/github-actions-url-shortener-plan
 
 jobs:
+  lint:
+    name: lint
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.1
+          terraform_wrapper: false
+
+      - name: Check formatting
+        run: terraform fmt -check -recursive
+
+      - name: Set up TFLint
+        uses: terraform-linters/setup-tflint@v6
+        with:
+          tflint_version: v0.66.0
+          cache: true
+          tflint_config_path: ".tflint*.hcl"
+
+      - name: Install TFLint plugins
+        run: tflint --init --config .tflint-aws.hcl
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: TFLint (Terraform rules)
+        run: tflint --recursive --config "$(pwd)/.tflint.hcl" --format compact
+
+      - name: TFLint (AWS rules)
+        run: tflint --recursive --config "$(pwd)/.tflint-aws.hcl" --format compact
+
   plan:
     name: plan (${{ matrix.stack }})
+    needs: lint
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -51,9 +91,6 @@ jobs:
         with:
           terraform_version: 1.17.1
           terraform_wrapper: false
-
-      - name: Check formatting
-        run: terraform fmt -check -recursive
 
       - name: Get AWS credentials (plan role)
         uses: aws-actions/configure-aws-credentials@v6
