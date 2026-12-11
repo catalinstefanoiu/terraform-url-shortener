@@ -275,6 +275,8 @@ var.aws_region ─► provider region ──────────────
 | `needs` și `always()` în GitHub Actions | https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds |
 | Acțiuni fixate pe SHA (securitate) | https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions |
 | Opțiunile `dependabot.yml` | https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference |
+| Acțiune compusă (composite action) | https://docs.github.com/en/actions/tutorials/create-actions/create-a-composite-action |
+| Securitatea workflow-urilor (script injection) | https://docs.github.com/en/actions/reference/security/secure-use |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -588,6 +590,18 @@ emailul: SSM Parameter Store (SecureString) ◄── citit de Terraform; nu st�
 - Documentația spune că Dependabot suportă Terraform până la 1.15.x (noi: 1.17.1, cod cu `>= 1.10`) → dacă apare o eroare, se vede în pagina de mai sus.
 - De confirmat la primul PR: dacă actualizează și comentariul `# v…` de lângă SHA și dacă `plan` reușește să intre în AWS (workflow-urile pornite de Dependabot au permisiuni restrânse).
 - După un PR care schimbă lock file-ul din `global` sau `bootstrap`: local, întâi `terraform init`, altfel Terraform spune că providerul instalat nu se potrivește cu lock file-ul.
+
+#### Acțiune locală compusă (9D-3)
+
+- Pașii de pregătire (Node → `npm ci` / `typecheck` / `build` → Terraform → chei AWS → `init`) erau scriși de 3 ori: `plan` din `plan.yml`, `dev` și `prod` din `apply.yml`. Acum stau o singură dată în `.github/actions/terraform-setup/action.yml`.
+- O **acțiune compusă** (`runs: using: composite`) e ca o funcție: o apelezi cu `uses: ./.github/actions/terraform-setup` și îi dai parametri cu `with:` (`stack`, `role-arn`, `aws-region`). Același cod, alt rol: plan → rolul de citire, apply → rolul de apply.
+- Checkout-ul rămâne în workflow: acțiunea locală stă în repo, deci repo-ul trebuie descărcat înainte.
+- Într-o acțiune compusă, fiecare pas `run` trebuie să aibă `shell: bash`.
+- `env: STACK: ${{ inputs.stack }}` + `"envs/$STACK"` în loc de `${{ inputs.stack }}` direct în comandă: GitHub lipește `${{ }}` în script înainte să-l ruleze (risc de **script injection**); ca variabilă de mediu, valoarea rămâne doar text.
+- În log, acțiunea apare ca un singur pas („Build, Terraform, AWS credentials, init”), cu pașii ei grupați înăuntru.
+- Bonus: `typecheck` rulează acum și la apply (înainte doar la plan).
+- Dependabot cu `directory: "/"` caută doar în `.github/workflows` și în `action.yml` din rădăcină → `directories: ["/", "/.github/actions/*"]`, ca să actualizeze și SHA-urile din acțiunea noastră.
+- `apply.yml` cu acțiunea nouă rulează prima dată după merge (plan-ul din PR a testat deja aceeași acțiune).
 
 #### Ce rulează la fiecare push pe un PR
 
