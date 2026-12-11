@@ -9,6 +9,13 @@ mock_provider "aws" {
       json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" # empty but valid policy
     }
   }
+
+  # A real-looking account ID, so the boundary ARN is valid and predictable.
+  mock_data "aws_caller_identity" {
+    defaults = {
+      account_id = "123456789012"
+    }
+  }
 }
 
 mock_provider "archive" {} # the zip is never built, so app/dist/index.js does not need to exist
@@ -34,6 +41,17 @@ run "names_use_project_and_environment" {
   assert {
     condition     = aws_lambda_function.api.function_name == "url-shortener-dev-api"
     error_message = "Function name must be <project>-<environment>-api."
+  }
+}
+
+
+# The Lambda role must always carry the project's permissions boundary (stage 9E).
+run "lambda_role_has_permissions_boundary" {
+  command = plan
+
+  assert {
+    condition     = aws_iam_role.lambda.permissions_boundary == "arn:aws:iam::123456789012:policy/url-shortener-lambda-boundary"
+    error_message = "The Lambda role must use the url-shortener-lambda-boundary permissions boundary."
   }
 }
 

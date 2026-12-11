@@ -62,12 +62,26 @@ data "aws_iam_policy_document" "apply_permissions" {
   statement {
     sid = "LambdaExecutionRoles"
     actions = [
-      "iam:CreateRole", "iam:DeleteRole", "iam:GetRole", "iam:UpdateRole", "iam:UpdateAssumeRolePolicy",
+      "iam:DeleteRole", "iam:GetRole", "iam:UpdateRole", "iam:UpdateAssumeRolePolicy",
       "iam:TagRole", "iam:UntagRole", "iam:ListRoleTags",
-      "iam:PutRolePolicy", "iam:GetRolePolicy", "iam:DeleteRolePolicy", "iam:ListRolePolicies",
+      "iam:GetRolePolicy", "iam:DeleteRolePolicy", "iam:ListRolePolicies",
       "iam:ListAttachedRolePolicies", "iam:ListInstanceProfilesForRole",
     ]
     resources = ["arn:aws:iam::${local.account_id}:role/${var.project_name}-*"]
+  }
+
+  # Create a role, or change its policy, only when the role carries the project's boundary:
+  # whatever policy CI writes, the role can never do more than the boundary allows.
+  statement {
+    sid       = "LambdaRolesOnlyWithBoundary"
+    actions   = ["iam:CreateRole", "iam:PutRolePolicy", "iam:PutRolePermissionsBoundary"]
+    resources = ["arn:aws:iam::${local.account_id}:role/${var.project_name}-*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PermissionsBoundary"
+      values   = [aws_iam_policy.lambda_boundary.arn]
+    }
   }
 
   # Hand those roles to the Lambda service only, never to another service.
