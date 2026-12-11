@@ -280,6 +280,10 @@ var.aws_region ─► provider region ──────────────
 | Permissions boundaries în IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html |
 | `aws_iam_policy` | https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_policy |
 | `permissions_boundary` pe `aws_iam_role` | https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role |
+| Comenzile Dependabot în comentarii (`@dependabot ignore …`) | https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-pull-request-comment-commands |
+| Despre README pe GitHub | https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-readmes |
+| Markdown pe GitHub (tabele, imagini, text alternativ) | https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax |
+| Skill-ul `diagram-design` | https://github.com/cathrynlavery/diagram-design |
 | Simulatorul de politici IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_testing-policies.html |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
@@ -627,6 +631,23 @@ emailul: SSM Parameter Store (SecureString) ◄── citit de Terraform; nu st�
 - `needs`: dacă un job din `needs` pică sau e sărit, job-urile care depind de el sunt sărite și ele. Ca să ruleze oricum, job-ul dependent are nevoie de o condiție în `if`, de exemplu `always()`.
 - Nimic nu se schimbă în AWS: planul doar arată ce s-ar schimba. Apply-ul rulează doar după merge pe `main` (`apply.yml`).
 - Butonul „Squash and merge” e activ chiar și cu verificări în lucru, pentru că nu am setat verificări obligatorii pe `main`; aștept să fie toate verzi.
+
+#### Întreținere cu Dependabot (după etapa 9)
+
+- Dependabot deschide PR-uri mici: le citesc (Files changed + planul din verificări), dau „Squash and merge” și aprob prod. Un PR odată, pentru că fiecare merge pornește un apply.
+- Provider nou (de exemplu aws 6.75.0): se schimbă doar lock file-urile → apply cu „0 changed”. Local rulez apoi `terraform init` în fiecare folder, altfel primesc „Required plugins are not installed”.
+- Pachet npm nou: se reconstruiește codul → apply cu „1 changed” (funcția Lambda).
+- Un upgrade major nepotrivit (de exemplu `@types/node` 26, când Lambda rulează Node.js 24): comentez pe PR `@dependabot ignore this major version`. Dependabot îl închide și nu mai propune versiunea aceea.
+
+### Documentație (etapa 10)
+
+- `README.md` e pagina de prezentare a repo-ului: ce face aplicația, arhitectura, CI/CD, cum o rulezi, verificările locale, etapele. Scris în engleză, ca restul codului.
+- Diagramele sunt făcute cu skill-ul `diagram-design` (plugin pentru Claude Code). Sursa e un fișier HTML cu SVG în el (`docs/diagrams/*.html`); README-ul folosește fișierul `.svg` exportat din sursă.
+- Pentru o modificare: întâi schimb HTML-ul, apoi exportez din nou SVG-ul. Nu editez SVG-ul direct.
+- Skill-ul are două verificări automate: `self_check.py` (accesibilitate: `<title>`, `<desc>`, `role="img"`) și `verify_geometry.py` (săgeți care se suprapun, etichete lipite de linii, noduri peste noduri).
+- GitHub afișează SVG-ul ca imagine (`<img>`), deci nu încarcă fonturi de pe internet. Am exportat cu `--system-fonts`, ca diagrama să arate peste tot ca pe GitHub.
+- Imaginile din README au text alternativ (`![text](cale)`): îl citesc cititoarele de ecran și apare dacă imaginea nu se încarcă.
+- Calea către imagine e relativă (`docs/diagrams/architecture.svg`), deci merge și pe branch-uri, nu doar pe `main`.
 
 ### Variabile, locals, outputs, data sources
 
