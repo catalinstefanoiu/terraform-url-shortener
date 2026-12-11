@@ -269,6 +269,10 @@ var.aws_region ─► provider region ──────────────
 | Logurile de acces pentru HTTP API (și permisiunile lor) | https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-logging.html |
 | Variabilele `$context` pentru HTTP API | https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-logging-variables.html |
 | Alarme CloudWatch cu topic SNS criptat | https://repost.aws/knowledge-center/cloudwatch-configure-alarm-sns |
+| `terraform test`: `run`, `assert`, `expect_failures` | https://developer.hashicorp.com/terraform/language/tests |
+| Provideri falși (`mock_provider`, `mock_data`) | https://developer.hashicorp.com/terraform/language/tests/mocking |
+| Comanda `terraform test` | https://developer.hashicorp.com/terraform/cli/commands/test |
+| `needs` și `always()` în GitHub Actions | https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -546,10 +550,26 @@ emailul: SSM Parameter Store (SecureString) ◄── citit de Terraform; nu st�
 - `TRIVY_SHOW_SUPPRESSED` nu afișează nimic la scanarea de configurări (a fost testat în CI); lista acceptată se vede totuși în log, la începutul pasului Trivy („Using YAML ignorefile”).
 - Rezultat în CI: toate țintele cu 0 probleme; plan dev și prod: „1 to change” (stage-ul API, actualizat pe loc). Apply-ul îl face CI-ul după merge.
 
+#### terraform test (9C)
+
+- `terraform test` rulează modulul cu valori de test și verifică reguli scrise de noi (`assert`). Fișierul: `modules/url-shortener/tests/url_shortener.tftest.hcl`; fiecare bloc `run` = un test, rulate în ordine.
+- **Provideri falși** (`mock_provider "aws"`, `mock_provider "archive"`): aceeași schemă ca providerul real, dar zero apeluri → fără cont AWS, fără chei, nu se creează nimic, câteva secunde.
+- Ce a ieșit la probe:
+  - providerul fals inventează texte de 8 caractere; IAM vrea JSON valid („not a JSON object”) → `mock_data "aws_iam_policy_document"` cu o politică goală dar validă;
+  - valorile date de AWS (ARN-uri, ID-uri) nu sunt cunoscute la `plan` („Unknown condition value”) → testele verifică doar ce scriem noi în cod (nume, prag, număr de abonați, formatul logurilor).
+- Cele 7 teste: numele resurselor, alarma de durată oprită implicit, pragul ei = 80% din timeout (4000 ms), un abonat per email, stage-ul API cu loguri de acces + throttling 5/s, și 2 teste negative (`expect_failures`): `environment = "staging"` și un email fără @ trebuie respinse de validări.
+- Dovada că prind greșeli: cu `* 0.9` în loc de `* 0.8` testul de prag pică, cu mesajul lui.
+- Rulare locală, din rădăcina repo-ului:
+  - o singură dată: `cp envs/dev/.terraform.lock.hcl modules/url-shortener/` (aceleași versiuni de provideri ca dev) și `terraform -chdir=modules/url-shortener init -backend=false` (~800 MB în `.terraform/`, ignorat de Git);
+  - apoi: `terraform -chdir=modules/url-shortener test` → „Success! 7 passed, 0 failed.”
+- Lock file-ul din modul se commite, ca CI-ul să instaleze aceleași versiuni (aws 6.73.0, archive 2.8.1).
+- În CI: job separat `test`, în paralel cu `lint`, doar `contents: read` (fără `id-token` → nici n-ar putea intra în AWS). `plan` are `needs: [lint, test]`.
+
 #### Ce rulează la fiecare push pe un PR
 
 - Fiecare `git push` pe branch-ul unui PR deschis pornește din nou workflow-ul `terraform-plan`, de la zero. Un run vechi încă pornit e anulat (`concurrency` + `cancel-in-progress`).
-- Ordinea: `lint` (fmt → TFLint → Trivy) → dacă trece, `plan (dev)` și `plan (prod)` în paralel (build-ul aplicației + `init`, `validate`, `plan` cu rolul de citire).
+- Ordinea: `lint` (fmt → TFLint → Trivy) și `test` (7 teste cu provideri falși) în paralel → dacă trec amândouă, `plan (dev)` și `plan (prod)` în paralel (build-ul aplicației + `init`, `validate`, `plan` cu rolul de citire).
+- `needs`: dacă un job din `needs` pică sau e sărit, job-urile care depind de el sunt sărite și ele. Ca să ruleze oricum, job-ul dependent are nevoie de o condiție în `if`, de exemplu `always()`.
 - Nimic nu se schimbă în AWS: planul doar arată ce s-ar schimba. Apply-ul rulează doar după merge pe `main` (`apply.yml`).
 - Butonul „Squash and merge” e activ chiar și cu verificări în lucru, pentru că nu am setat verificări obligatorii pe `main`; aștept să fie toate verzi.
 
