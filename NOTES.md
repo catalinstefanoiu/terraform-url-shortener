@@ -565,6 +565,15 @@ emailul: SSM Parameter Store (SecureString) ◄── citit de Terraform; nu st�
 - Lock file-ul din modul se commite, ca CI-ul să instaleze aceleași versiuni (aws 6.73.0, archive 2.8.1).
 - În CI: job separat `test`, în paralel cu `lint`, doar `contents: read` (fără `id-token` → nici n-ar putea intra în AWS). `plan` are `needs: [lint, test]`.
 
+#### Acțiuni fixate pe SHA (9D-1)
+
+- Un tag (`@v7`) e o etichetă pe care proprietarul repo-ului o poate muta oricând pe alt cod (atacul pe `trivy-action` din martie 2026). Un SHA de commit (40 de caractere) e amprenta codului și nu se mută. Comentariul `# v7.0.1` de după e doar pentru oameni.
+- Toate acțiunile din `plan.yml` și `apply.yml` sunt acum fixate: checkout v7.0.1, setup-node v7.2.0, setup-terraform v4.0.1, configure-aws-credentials v6.3.2, setup-tflint v6.3.2, trivy-action v0.36.0. Tag-urile majore indicau exact aceste versiuni, deci codul rulat nu s-a schimbat.
+- Cum afli SHA-ul unui tag (doar citire): `gh api repos/actions/checkout/commits/v7.0.1 --jq .sha`. Endpoint-ul `commits/` dă direct commit-ul (la un tag adnotat, `git/refs/tags` ar da SHA-ul obiectului tag, nu al commit-ului).
+- Dovada în log: „Download action repository 'actions/checkout@3d3c42e…'”. Acolo se vede și că `trivy-action` folosește la rândul lui alte acțiuni (`setup-trivy`, `actions/cache`), fixate tot pe SHA de autorii lui.
+- Tot aici: `-no-color` la toate cele 4 comenzi `init` (log fără coduri `^[[0m`) și scos `TRIVY_SHOW_SUPPRESSED` (nu avea efect la scanarea de configurări).
+- Dezavantaj: un SHA nu primește singur versiuni noi → de asta urmează Dependabot (9D-2).
+
 #### Ce rulează la fiecare push pe un PR
 
 - Fiecare `git push` pe branch-ul unui PR deschis pornește din nou workflow-ul `terraform-plan`, de la zero. Un run vechi încă pornit e anulat (`concurrency` + `cancel-in-progress`).
