@@ -277,6 +277,10 @@ var.aws_region ─► provider region ──────────────
 | Opțiunile `dependabot.yml` | https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference |
 | Acțiune compusă (composite action) | https://docs.github.com/en/actions/tutorials/create-actions/create-a-composite-action |
 | Securitatea workflow-urilor (script injection) | https://docs.github.com/en/actions/reference/security/secure-use |
+| Permissions boundaries în IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html |
+| `aws_iam_policy` | https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_policy |
+| `permissions_boundary` pe `aws_iam_role` | https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role |
+| Simulatorul de politici IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_testing-policies.html |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -602,6 +606,19 @@ emailul: SSM Parameter Store (SecureString) ◄── citit de Terraform; nu st�
 - Bonus: `typecheck` rulează acum și la apply (înainte doar la plan).
 - Dependabot cu `directory: "/"` caută doar în `.github/workflows` și în `action.yml` din rădăcină → `directories: ["/", "/.github/actions/*"]`, ca să actualizeze și SHA-urile din acțiunea noastră.
 - `apply.yml` cu acțiunea nouă rulează prima dată după merge (plan-ul din PR a testat deja aceeași acțiune).
+
+#### Permissions boundary (9E)
+
+- Problema găsită: rolul de apply putea crea un rol `url-shortener-*`, să-i scrie **orice** politică (`"Action": "*"`) și să-l dea unei funcții Lambda `url-shortener-*` → codul funcției rula cu drepturi de admin pe tot contul (**escaladare de privilegii**). Fiecare permisiune era limitată la proiect, dar combinate ieșeau din proiect.
+- **Permissions boundary** = o politică managed care **nu dă nimic**, ci pune un plafon: permisiuni efective = politica rolului **ȘI** boundary-ul (intersecția). Ex.: boundary-ul permite `DeleteItem`, politica nu → refuzat.
+- 9E-1 (`global/`, aplicat local):
+  - `global/iam-boundary.tf`: politica `url-shortener-lambda-boundary` (date în tabelele `url-shortener-*` + loguri în `/aws/lambda/url-shortener-*`);
+  - rolul de apply: `CreateRole`, `PutRolePolicy`, `PutRolePermissionsBoundary` doar cu condiția `iam:PermissionsBoundary` = ARN-ul plafonului;
+  - nu primește `DeleteRolePermissionsBoundary`, `AttachRolePolicy`, `CreatePolicyVersion` → nu poate scoate, ocoli sau modifica plafonul (în IAM, ce nu e permis e interzis).
+- Verificat cu **simulatorul IAM** (`aws iam simulate-principal-policy`, `--context-entries` pentru `iam:PermissionsBoundary`): `CreateRole` cu plafonul nostru = allowed; fără plafon sau cu `AdministratorAccess` ca plafon = implicitDeny; `DeleteRolePermissionsBoundary`, `AttachRolePolicy`, `CreatePolicyVersion` = implicitDeny.
+- 9E-2 (modul, aplicat de CI după merge): `aws_iam_role.lambda` are `permissions_boundary`, construit din `data "aws_caller_identity"` + numele `<project>-lambda-boundary` (același ca în `global/`). Test nou cu `mock_data "aws_caller_identity"` (ID fals `123456789012`) → 8 teste.
+- Înainte de merge: simulatorul cu `--permissions-boundary-policy-input-list` a confirmat că rolurile Lambda pot în continuare `GetItem`, `PutItem`, `PutLogEvents` → aplicația nu se strică.
+- Ordinea: întâi `global` (plafonul și condiția), apoi modulul. Între cele două, rolul de apply nu poate modifica politica rolurilor Lambda fără plafon (nu aveam nimic în așteptare).
 
 #### Ce rulează la fiecare push pe un PR
 
