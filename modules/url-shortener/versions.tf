@@ -1,6 +1,7 @@
 # Providers this module needs. No provider block here: the module uses the
 # aws provider configured in the root module (region, default tags).
 terraform {
+  required_version = ">= 1.10" # same minimum as the root modules
   required_providers {
     aws = {
       source  = "hashicorp/aws" # same provider as the root module

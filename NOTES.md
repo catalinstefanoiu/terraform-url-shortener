@@ -260,6 +260,27 @@ var.aws_region ─► provider region ──────────────
 | `environment` și `needs` într-un job | https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idenvironment |
 | Aprobarea unui deployment (Review deployments) | https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments |
 | `terraform apply` cu plan salvat | https://developer.hashicorp.com/terraform/cli/commands/apply |
+| TFLint | https://github.com/terraform-linters/tflint |
+| Configurația TFLint (`.tflint.hcl`) | https://github.com/terraform-linters/tflint/blob/master/docs/user-guide/config.md |
+| Regulile Terraform din TFLint | https://github.com/terraform-linters/tflint-ruleset-terraform/blob/main/docs/rules/README.md |
+| Regulile AWS din TFLint | https://github.com/terraform-linters/tflint-ruleset-aws/blob/master/docs/rules/README.md |
+| Trivy: filtrarea problemelor (`.trivyignore.yaml`) | https://trivy.dev/latest/docs/configuration/filtering/ |
+| `aquasecurity/trivy-action` | https://github.com/aquasecurity/trivy-action |
+| Logurile de acces pentru HTTP API (și permisiunile lor) | https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-logging.html |
+| Variabilele `$context` pentru HTTP API | https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-logging-variables.html |
+| Alarme CloudWatch cu topic SNS criptat | https://repost.aws/knowledge-center/cloudwatch-configure-alarm-sns |
+| `terraform test`: `run`, `assert`, `expect_failures` | https://developer.hashicorp.com/terraform/language/tests |
+| Provideri falși (`mock_provider`, `mock_data`) | https://developer.hashicorp.com/terraform/language/tests/mocking |
+| Comanda `terraform test` | https://developer.hashicorp.com/terraform/cli/commands/test |
+| `needs` și `always()` în GitHub Actions | https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds |
+| Acțiuni fixate pe SHA (securitate) | https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions |
+| Opțiunile `dependabot.yml` | https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference |
+| Acțiune compusă (composite action) | https://docs.github.com/en/actions/tutorials/create-actions/create-a-composite-action |
+| Securitatea workflow-urilor (script injection) | https://docs.github.com/en/actions/reference/security/secure-use |
+| Permissions boundaries în IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html |
+| `aws_iam_policy` | https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_policy |
+| `permissions_boundary` pe `aws_iam_role` | https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role |
+| Simulatorul de politici IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_testing-policies.html |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -491,6 +512,121 @@ emailul: SSM Parameter Store (SecureString) ◄── citit de Terraform; nu st�
 - Un workflow nou cu `push` pe `main` apare în Actions abia după ce ajunge pe `main` (`gh run list --workflow terraform-apply` nu-l găsește înainte de merge).
 - Simulatorul IAM nu poate evalua `sns:GetSubscriptionAttributes` (refuză chiar și cu `"Resource": "*"` dacă îi dau un ARN). Primul apply real pe dev e testul adevărat.
 - Idee pentru etapa 9: pașii comuni dev/prod într-un *reusable workflow* (`workflow_call`).
+
+- Primul apply din CI (PR #6, 2026-12-04): `apply (dev)` automat, `apply (prod)` după aprobare („First deploy to prod”); ambele „Apply complete! 0 added, 0 changed, 0 destroyed”. ID-ul rolului din log diferă de cel de la plan → a primit rolul apply.
+
+#### Schimbări doar pe dev, fără prod
+
+| Vrei | Cum |
+|---|---|
+| ceva ce rămâne doar pe dev, permanent | o setare în `envs/dev/settings.auto.tfvars` (cum e `enable_duration_alarm`), iar prod rămâne cu valoarea lui. Planul de prod arată „No changes”, așa că aprobarea nu strică nimic |
+| să încerci rapid ceva pe dev, din branch | `terraform apply` local din `envs/dev`, de pe branch-ul tău, cum făceam înainte de CI |
+
+- Apply-ul local rămâne în dev doar până la următorul merge: apply-ul din GitHub aduce dev înapoi la ce e pe `main`.
+- Dacă totuși nu vreau ca un merge să ajungă în prod: **Reject**, nu las rularea în „Waiting”. O rulare care așteaptă aprobarea ține ocupat grupul `concurrency`, iar următorul deploy (inclusiv dev) stă la coadă în spatele ei.
+- Prod nu sare peste modificări, le **adună**: planul de prod compară `main` cu ce rulează în prod. După mai multe Reject, următoarea aprobare aplică tot ce s-a strâns, deci citesc `plan (prod)` înainte.
+- Regula de bază: `main` = ce poate ajunge în prod.
+
+### Calitate (etapa 9)
+
+#### TFLint (9A)
+
+- `terraform validate` verifică dacă e scris corect; **TFLint** verifică dacă are sens (provider declarat degeaba, modul fără `required_version`, runtime Lambda inexistent etc.). Citește doar fișierele, nu se conectează la AWS.
+- Instalare: `winget install --id TerraformLinters.tflint -e`. După instalare trebuie repornit **tot VS Code** (terminalele lui primesc PATH-ul de la pornirea VS Code, un tab nou nu ajunge).
+- Două configurații:
+  - `.tflint.hcl`: regulile Terraform (presetul `recommended` + documented_variables/outputs, naming_convention, unused_required_providers). Local + CI.
+  - `.tflint-aws.hcl`: doar pluginul AWS (`tflint-ruleset-aws` 0.50.0). Doar în CI: pe Windows, **Smart App Control** blochează pluginul nesemnat („An Application Control policy has blocked this file”). Smart App Control rămâne pornit (odată oprit nu se mai poate reporni fără reinstalare).
+- Rulare: `tflint --recursive --config "$(pwd)/.tflint.hcl"`. Cu `--recursive`, o cale relativă la `--config` e căutată în fiecare folder, de aceea calea completă.
+- Fără output = nicio problemă. Codul de ieșire: `0` ok, `2` probleme găsite, `1` eroare (`echo $?`).
+- Ce a găsit la prima rulare și ce am făcut:
+  - `archive` declarat în `envs/*/versions.tf` dar folosit doar în modul → scos din root; Terraform adună singur providerii ceruți de module, lock file-ul îl păstrează.
+  - modulul fără `required_version` → adăugat `>= 1.10`.
+  - blocul `/* */` din `apigateway.tf` (regula `terraform_comment_syntax`) → îl păstrez intenționat, deci regula nu e pornită.
+- După modificări: `terraform plan` → „No changes” la dev și prod (doar declarații, nicio resursă).
+
+#### Trivy (9B)
+
+- **Trivy** caută configurări nesigure în codul Terraform (criptare lipsă, loguri oprite, acces public). Ca TFLint, citește doar fișierele. Rulează doar în CI (pe Windows l-ar bloca tot Smart App Control).
+- Acțiunea `aquasecurity/trivy-action` e fixată pe **SHA-ul commit-ului** (v0.36.0), nu pe tag: în martie 2026 un atacator a mutat aproape toate tag-urile ei spre cod care fura chei (advisory GHSA-69fq-xp46-6x23). Un tag se poate muta, un SHA nu.
+- 9B-1: doar raport (`exit-code: "0"`). A găsit 3 probleme:
+  - AWS-0001 (MEDIUM): stage-ul API fără loguri de acces → **reparat**: `access_log_settings` scrie câte un rând JSON pe cerere în `/aws/apigateway/url-shortener-<env>-access`. IP-ul vizitatorului nu e logat (dată personală).
+  - AWS-0095 (HIGH): topic SNS necriptat → **acceptat**: alarmele CloudWatch nu pot publica într-un topic criptat cu cheia AWS `alias/aws/sns`; ar trebui o cheie KMS proprie (~1 USD/lună), iar topic-ul duce doar mesaje de alarmă.
+  - AWS-0132 (HIGH): bucket-ul de state fără cheie KMS proprie → **acceptat**: e privat și deja criptat cu SSE-S3 (AES-256).
+- Logurile de acces cer permisiuni noi pe rolul apply (regula `ApiAccessLogDelivery`: `logs:*LogDelivery*`, `PutResourcePolicy`, `DescribeResourcePolicies` pe `*`, pentru că AWS nu le acceptă pe o resursă anume). Ordinea contează: întâi `global` aplicat local, abia apoi merge, altfel apply-ul din CI pică.
+- `.trivyignore.yaml`: lista problemelor acceptate, fiecare cu `id`, `paths` (doar fișierul acela; aceeași problemă în alt fișier tot e raportată) și `statement` (motivul). În workflow: `trivyignores: .trivyignore.yaml`.
+- 9B-2: Trivy strict (`exit-code: "1"`) → orice problemă nouă MEDIUM+ face job-ul `lint` roșu și planul nu mai rulează.
+- `TRIVY_SHOW_SUPPRESSED` nu afișează nimic la scanarea de configurări (a fost testat în CI); lista acceptată se vede totuși în log, la începutul pasului Trivy („Using YAML ignorefile”).
+- Rezultat în CI: toate țintele cu 0 probleme; plan dev și prod: „1 to change” (stage-ul API, actualizat pe loc). Apply-ul îl face CI-ul după merge.
+
+#### terraform test (9C)
+
+- `terraform test` rulează modulul cu valori de test și verifică reguli scrise de noi (`assert`). Fișierul: `modules/url-shortener/tests/url_shortener.tftest.hcl`; fiecare bloc `run` = un test, rulate în ordine.
+- **Provideri falși** (`mock_provider "aws"`, `mock_provider "archive"`): aceeași schemă ca providerul real, dar zero apeluri → fără cont AWS, fără chei, nu se creează nimic, câteva secunde.
+- Ce a ieșit la probe:
+  - providerul fals inventează texte de 8 caractere; IAM vrea JSON valid („not a JSON object”) → `mock_data "aws_iam_policy_document"` cu o politică goală dar validă;
+  - valorile date de AWS (ARN-uri, ID-uri) nu sunt cunoscute la `plan` („Unknown condition value”) → testele verifică doar ce scriem noi în cod (nume, prag, număr de abonați, formatul logurilor).
+- Cele 7 teste: numele resurselor, alarma de durată oprită implicit, pragul ei = 80% din timeout (4000 ms), un abonat per email, stage-ul API cu loguri de acces + throttling 5/s, și 2 teste negative (`expect_failures`): `environment = "staging"` și un email fără @ trebuie respinse de validări.
+- Dovada că prind greșeli: cu `* 0.9` în loc de `* 0.8` testul de prag pică, cu mesajul lui.
+- Rulare locală, din rădăcina repo-ului:
+  - o singură dată: `cp envs/dev/.terraform.lock.hcl modules/url-shortener/` (aceleași versiuni de provideri ca dev) și `terraform -chdir=modules/url-shortener init -backend=false` (~800 MB în `.terraform/`, ignorat de Git);
+  - apoi: `terraform -chdir=modules/url-shortener test` → „Success! 7 passed, 0 failed.”
+- Lock file-ul din modul se commite, ca CI-ul să instaleze aceleași versiuni (aws 6.73.0, archive 2.8.1).
+- În CI: job separat `test`, în paralel cu `lint`, doar `contents: read` (fără `id-token` → nici n-ar putea intra în AWS). `plan` are `needs: [lint, test]`.
+
+#### Acțiuni fixate pe SHA (9D-1)
+
+- Un tag (`@v7`) e o etichetă pe care proprietarul repo-ului o poate muta oricând pe alt cod (atacul pe `trivy-action` din martie 2026). Un SHA de commit (40 de caractere) e amprenta codului și nu se mută. Comentariul `# v7.0.1` de după e doar pentru oameni.
+- Toate acțiunile din `plan.yml` și `apply.yml` sunt acum fixate: checkout v7.0.1, setup-node v7.2.0, setup-terraform v4.0.1, configure-aws-credentials v6.3.2, setup-tflint v6.3.2, trivy-action v0.36.0. Tag-urile majore indicau exact aceste versiuni, deci codul rulat nu s-a schimbat.
+- Cum afli SHA-ul unui tag (doar citire): `gh api repos/actions/checkout/commits/v7.0.1 --jq .sha`. Endpoint-ul `commits/` dă direct commit-ul (la un tag adnotat, `git/refs/tags` ar da SHA-ul obiectului tag, nu al commit-ului).
+- Dovada în log: „Download action repository 'actions/checkout@3d3c42e…'”. Acolo se vede și că `trivy-action` folosește la rândul lui alte acțiuni (`setup-trivy`, `actions/cache`), fixate tot pe SHA de autorii lui.
+- Tot aici: `-no-color` la toate cele 4 comenzi `init` (log fără coduri `^[[0m`) și scos `TRIVY_SHOW_SUPPRESSED` (nu avea efect la scanarea de configurări).
+- Dezavantaj: un SHA nu primește singur versiuni noi → de asta urmează Dependabot (9D-2).
+
+#### Dependabot (9D-2)
+
+- `.github/dependabot.yml`: o dată pe săptămână (luni, 08:00 ora României) GitHub verifică versiuni noi și deschide **un PR** cu actualizarea; PR-ul trece prin lint, test și plan ca oricare altul. Merge doar eu.
+- E citit **doar de pe `main`** → începe să lucreze după merge-ul PR-ului de etapă. Starea și erorile: Insights → Dependency graph → Dependabot.
+- Trei blocuri:
+  - `github-actions`: actualizează SHA-urile din workflow-uri; toate într-un singur PR (`groups` cu `patterns: ["*"]`).
+  - `terraform`: providerii din `envs/dev`, `envs/prod`, `modules/url-shortener`, `global`, `bootstrap`; `group-by: dependency-name` → un singur PR pentru aws în toate folderele (versiunile rămân la fel peste tot).
+  - `npm` în `app/`: minor + patch împreună; fiecare versiune majoră separat.
+- `cooldown`: o versiune nouă trebuie să aibă 7 zile (30 pentru majore la npm) → timp ca o versiune stricată sau compromisă să fie descoperită. Fără `cooldown`, implicit sunt 3 zile. `semver-major-days` merge doar unde Dependabot înțelege SemVer (npm da; Actions și Terraform doar `default-days`).
+- Documentația spune că Dependabot suportă Terraform până la 1.15.x (noi: 1.17.1, cod cu `>= 1.10`) → dacă apare o eroare, se vede în pagina de mai sus.
+- De confirmat la primul PR: dacă actualizează și comentariul `# v…` de lângă SHA și dacă `plan` reușește să intre în AWS (workflow-urile pornite de Dependabot au permisiuni restrânse).
+- După un PR care schimbă lock file-ul din `global` sau `bootstrap`: local, întâi `terraform init`, altfel Terraform spune că providerul instalat nu se potrivește cu lock file-ul.
+
+#### Acțiune locală compusă (9D-3)
+
+- Pașii de pregătire (Node → `npm ci` / `typecheck` / `build` → Terraform → chei AWS → `init`) erau scriși de 3 ori: `plan` din `plan.yml`, `dev` și `prod` din `apply.yml`. Acum stau o singură dată în `.github/actions/terraform-setup/action.yml`.
+- O **acțiune compusă** (`runs: using: composite`) e ca o funcție: o apelezi cu `uses: ./.github/actions/terraform-setup` și îi dai parametri cu `with:` (`stack`, `role-arn`, `aws-region`). Același cod, alt rol: plan → rolul de citire, apply → rolul de apply.
+- Checkout-ul rămâne în workflow: acțiunea locală stă în repo, deci repo-ul trebuie descărcat înainte.
+- Într-o acțiune compusă, fiecare pas `run` trebuie să aibă `shell: bash`.
+- `env: STACK: ${{ inputs.stack }}` + `"envs/$STACK"` în loc de `${{ inputs.stack }}` direct în comandă: GitHub lipește `${{ }}` în script înainte să-l ruleze (risc de **script injection**); ca variabilă de mediu, valoarea rămâne doar text.
+- În log, acțiunea apare ca un singur pas („Build, Terraform, AWS credentials, init”), cu pașii ei grupați înăuntru.
+- Bonus: `typecheck` rulează acum și la apply (înainte doar la plan).
+- Dependabot cu `directory: "/"` caută doar în `.github/workflows` și în `action.yml` din rădăcină → `directories: ["/", "/.github/actions/*"]`, ca să actualizeze și SHA-urile din acțiunea noastră.
+- `apply.yml` cu acțiunea nouă rulează prima dată după merge (plan-ul din PR a testat deja aceeași acțiune).
+
+#### Permissions boundary (9E)
+
+- Problema găsită: rolul de apply putea crea un rol `url-shortener-*`, să-i scrie **orice** politică (`"Action": "*"`) și să-l dea unei funcții Lambda `url-shortener-*` → codul funcției rula cu drepturi de admin pe tot contul (**escaladare de privilegii**). Fiecare permisiune era limitată la proiect, dar combinate ieșeau din proiect.
+- **Permissions boundary** = o politică managed care **nu dă nimic**, ci pune un plafon: permisiuni efective = politica rolului **ȘI** boundary-ul (intersecția). Ex.: boundary-ul permite `DeleteItem`, politica nu → refuzat.
+- 9E-1 (`global/`, aplicat local):
+  - `global/iam-boundary.tf`: politica `url-shortener-lambda-boundary` (date în tabelele `url-shortener-*` + loguri în `/aws/lambda/url-shortener-*`);
+  - rolul de apply: `CreateRole`, `PutRolePolicy`, `PutRolePermissionsBoundary` doar cu condiția `iam:PermissionsBoundary` = ARN-ul plafonului;
+  - nu primește `DeleteRolePermissionsBoundary`, `AttachRolePolicy`, `CreatePolicyVersion` → nu poate scoate, ocoli sau modifica plafonul (în IAM, ce nu e permis e interzis).
+- Verificat cu **simulatorul IAM** (`aws iam simulate-principal-policy`, `--context-entries` pentru `iam:PermissionsBoundary`): `CreateRole` cu plafonul nostru = allowed; fără plafon sau cu `AdministratorAccess` ca plafon = implicitDeny; `DeleteRolePermissionsBoundary`, `AttachRolePolicy`, `CreatePolicyVersion` = implicitDeny.
+- 9E-2 (modul, aplicat de CI după merge): `aws_iam_role.lambda` are `permissions_boundary`, construit din `data "aws_caller_identity"` + numele `<project>-lambda-boundary` (același ca în `global/`). Test nou cu `mock_data "aws_caller_identity"` (ID fals `123456789012`) → 8 teste.
+- Înainte de merge: simulatorul cu `--permissions-boundary-policy-input-list` a confirmat că rolurile Lambda pot în continuare `GetItem`, `PutItem`, `PutLogEvents` → aplicația nu se strică.
+- Ordinea: întâi `global` (plafonul și condiția), apoi modulul. Între cele două, rolul de apply nu poate modifica politica rolurilor Lambda fără plafon (nu aveam nimic în așteptare).
+
+#### Ce rulează la fiecare push pe un PR
+
+- Fiecare `git push` pe branch-ul unui PR deschis pornește din nou workflow-ul `terraform-plan`, de la zero. Un run vechi încă pornit e anulat (`concurrency` + `cancel-in-progress`).
+- Ordinea: `lint` (fmt → TFLint → Trivy) și `test` (7 teste cu provideri falși) în paralel → dacă trec amândouă, `plan (dev)` și `plan (prod)` în paralel (build-ul aplicației + `init`, `validate`, `plan` cu rolul de citire).
+- `needs`: dacă un job din `needs` pică sau e sărit, job-urile care depind de el sunt sărite și ele. Ca să ruleze oricum, job-ul dependent are nevoie de o condiție în `if`, de exemplu `always()`.
+- Nimic nu se schimbă în AWS: planul doar arată ce s-ar schimba. Apply-ul rulează doar după merge pe `main` (`apply.yml`).
+- Butonul „Squash and merge” e activ chiar și cu verificări în lucru, pentru că nu am setat verificări obligatorii pe `main`; aștept să fie toate verzi.
 
 ### Variabile, locals, outputs, data sources
 

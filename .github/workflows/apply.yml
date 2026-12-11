@@ -30,35 +30,14 @@ jobs:
 
     steps:
       - name: Check out the code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      - name: Build, Terraform, AWS credentials, init
+        uses: ./.github/actions/terraform-setup
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-
-      - name: Build the Lambda bundle
-        working-directory: app
-        run: |
-          npm ci
-          npm run build
-
-      - name: Set up Terraform
-        uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: 1.17.1
-          terraform_wrapper: false
-
-      - name: Get AWS credentials (apply role)
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: ${{ env.APPLY_ROLE_ARN }}
+          stack: dev
+          role-arn: ${{ env.APPLY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-
-      - name: terraform init
-        run: terraform -chdir=envs/dev init -input=false
 
       - name: terraform plan
         run: terraform -chdir=envs/dev plan -input=false -no-color -lock-timeout=120s -out=tfplan
@@ -75,35 +54,14 @@ jobs:
 
     steps:
       - name: Check out the code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      - name: Build, Terraform, AWS credentials, init
+        uses: ./.github/actions/terraform-setup
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-
-      - name: Build the Lambda bundle
-        working-directory: app
-        run: |
-          npm ci
-          npm run build
-
-      - name: Set up Terraform
-        uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: 1.17.1
-          terraform_wrapper: false
-
-      - name: Get AWS credentials (apply role)
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: ${{ env.APPLY_ROLE_ARN }}
+          stack: prod
+          role-arn: ${{ env.APPLY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-
-      - name: terraform init
-        run: terraform -chdir=envs/prod init -input=false
 
       - name: terraform plan
         run: terraform -chdir=envs/prod plan -input=false -no-color -lock-timeout=120s -out=tfplan

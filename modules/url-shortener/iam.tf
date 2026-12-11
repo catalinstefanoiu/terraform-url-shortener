@@ -14,10 +14,16 @@ data "aws_iam_policy_document" "lambda_assume" {
   }
 }
 
+# Account ID, used to build the ARN of the permissions boundary created by global/.
+data "aws_caller_identity" "current" {}
+
 # The identity the Lambda function runs as. No password, no long-lived keys.
 resource "aws_iam_role" "lambda" {
   name               = "${local.name_prefix}-lambda"
   assume_role_policy = data.aws_iam_policy_document.lambda_assume.json
+
+  # Upper limit for this role's permissions, whatever its own policy says (policy created in global/).
+  permissions_boundary = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/${var.project_name}-lambda-boundary"
 }
 
 # Permissions: least privilege, only the actions the code really uses.
