@@ -121,6 +121,17 @@ data "aws_iam_policy_document" "apply_permissions" {
     resources = ["arn:aws:ssm:${local.region_acct}:parameter/${var.project_name}/*"] # /url-shortener/dev/alert-emails, /url-shortener/prod/...
   }
 
+  # API Gateway access logs: CloudWatch Logs "log delivery" calls, which AWS does not let us limit by resource.
+  statement {
+    sid = "ApiAccessLogDelivery"
+    actions = [
+      "logs:CreateLogDelivery", "logs:GetLogDelivery", "logs:UpdateLogDelivery",
+      "logs:DeleteLogDelivery", "logs:ListLogDeliveries",
+      "logs:PutResourcePolicy", "logs:DescribeResourcePolicies",
+    ]
+    resources = ["*"]
+  }
+
   # Read-only calls that AWS does not let us limit by resource name.
   statement {
     sid       = "DescribeWithoutResourceScope"

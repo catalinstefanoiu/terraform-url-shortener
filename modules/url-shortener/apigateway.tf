@@ -46,6 +46,21 @@ resource "aws_apigatewayv2_stage" "default" {
     throttling_rate_limit  = 5  # requests per second, on average
     throttling_burst_limit = 10 # short spikes allowed above the average
   }
+
+  # Access logs: one JSON line per request, written to the log group below.
+  access_log_settings {
+    destination_arn = aws_cloudwatch_log_group.api_access.arn
+    format = jsonencode({
+      requestId        = "$context.requestId"
+      requestTime      = "$context.requestTime"
+      httpMethod       = "$context.httpMethod"
+      routeKey         = "$context.routeKey"
+      status           = "$context.status"
+      responseLength   = "$context.responseLength"
+      latencyMs        = "$context.responseLatency"
+      integrationError = "$context.integrationErrorMessage"
+    })
+  }
 }
 
 # Resource-based policy on the function: lets this API, and only this API, invoke it.
