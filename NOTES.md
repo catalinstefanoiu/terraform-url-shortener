@@ -264,6 +264,11 @@ var.aws_region ─► provider region ──────────────
 | Configurația TFLint (`.tflint.hcl`) | https://github.com/terraform-linters/tflint/blob/master/docs/user-guide/config.md |
 | Regulile Terraform din TFLint | https://github.com/terraform-linters/tflint-ruleset-terraform/blob/main/docs/rules/README.md |
 | Regulile AWS din TFLint | https://github.com/terraform-linters/tflint-ruleset-aws/blob/master/docs/rules/README.md |
+| Trivy: filtrarea problemelor (`.trivyignore.yaml`) | https://trivy.dev/latest/docs/configuration/filtering/ |
+| `aquasecurity/trivy-action` | https://github.com/aquasecurity/trivy-action |
+| Logurile de acces pentru HTTP API (și permisiunile lor) | https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-logging.html |
+| Variabilele `$context` pentru HTTP API | https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-logging-variables.html |
+| Alarme CloudWatch cu topic SNS criptat | https://repost.aws/knowledge-center/cloudwatch-configure-alarm-sns |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -526,6 +531,27 @@ emailul: SSM Parameter Store (SecureString) ◄── citit de Terraform; nu st�
   - modulul fără `required_version` → adăugat `>= 1.10`.
   - blocul `/* */` din `apigateway.tf` (regula `terraform_comment_syntax`) → îl păstrez intenționat, deci regula nu e pornită.
 - După modificări: `terraform plan` → „No changes” la dev și prod (doar declarații, nicio resursă).
+
+#### Trivy (9B)
+
+- **Trivy** caută configurări nesigure în codul Terraform (criptare lipsă, loguri oprite, acces public). Ca TFLint, citește doar fișierele. Rulează doar în CI (pe Windows l-ar bloca tot Smart App Control).
+- Acțiunea `aquasecurity/trivy-action` e fixată pe **SHA-ul commit-ului** (v0.36.0), nu pe tag: în martie 2026 un atacator a mutat aproape toate tag-urile ei spre cod care fura chei (advisory GHSA-69fq-xp46-6x23). Un tag se poate muta, un SHA nu.
+- 9B-1: doar raport (`exit-code: "0"`). A găsit 3 probleme:
+  - AWS-0001 (MEDIUM): stage-ul API fără loguri de acces → **reparat**: `access_log_settings` scrie câte un rând JSON pe cerere în `/aws/apigateway/url-shortener-<env>-access`. IP-ul vizitatorului nu e logat (dată personală).
+  - AWS-0095 (HIGH): topic SNS necriptat → **acceptat**: alarmele CloudWatch nu pot publica într-un topic criptat cu cheia AWS `alias/aws/sns`; ar trebui o cheie KMS proprie (~1 USD/lună), iar topic-ul duce doar mesaje de alarmă.
+  - AWS-0132 (HIGH): bucket-ul de state fără cheie KMS proprie → **acceptat**: e privat și deja criptat cu SSE-S3 (AES-256).
+- Logurile de acces cer permisiuni noi pe rolul apply (regula `ApiAccessLogDelivery`: `logs:*LogDelivery*`, `PutResourcePolicy`, `DescribeResourcePolicies` pe `*`, pentru că AWS nu le acceptă pe o resursă anume). Ordinea contează: întâi `global` aplicat local, abia apoi merge, altfel apply-ul din CI pică.
+- `.trivyignore.yaml`: lista problemelor acceptate, fiecare cu `id`, `paths` (doar fișierul acela; aceeași problemă în alt fișier tot e raportată) și `statement` (motivul). În workflow: `trivyignores: .trivyignore.yaml`.
+- 9B-2: Trivy strict (`exit-code: "1"`) → orice problemă nouă MEDIUM+ face job-ul `lint` roșu și planul nu mai rulează.
+- `TRIVY_SHOW_SUPPRESSED` nu afișează nimic la scanarea de configurări (a fost testat în CI); lista acceptată se vede totuși în log, la începutul pasului Trivy („Using YAML ignorefile”).
+- Rezultat în CI: toate țintele cu 0 probleme; plan dev și prod: „1 to change” (stage-ul API, actualizat pe loc). Apply-ul îl face CI-ul după merge.
+
+#### Ce rulează la fiecare push pe un PR
+
+- Fiecare `git push` pe branch-ul unui PR deschis pornește din nou workflow-ul `terraform-plan`, de la zero. Un run vechi încă pornit e anulat (`concurrency` + `cancel-in-progress`).
+- Ordinea: `lint` (fmt → TFLint → Trivy) → dacă trece, `plan (dev)` și `plan (prod)` în paralel (build-ul aplicației + `init`, `validate`, `plan` cu rolul de citire).
+- Nimic nu se schimbă în AWS: planul doar arată ce s-ar schimba. Apply-ul rulează doar după merge pe `main` (`apply.yml`).
+- Butonul „Squash and merge” e activ chiar și cu verificări în lucru, pentru că nu am setat verificări obligatorii pe `main`; aștept să fie toate verzi.
 
 ### Variabile, locals, outputs, data sources
 
