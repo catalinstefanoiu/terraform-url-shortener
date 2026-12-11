@@ -273,6 +273,8 @@ var.aws_region ─► provider region ──────────────
 | Provideri falși (`mock_provider`, `mock_data`) | https://developer.hashicorp.com/terraform/language/tests/mocking |
 | Comanda `terraform test` | https://developer.hashicorp.com/terraform/cli/commands/test |
 | `needs` și `always()` în GitHub Actions | https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds |
+| Acțiuni fixate pe SHA (securitate) | https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions |
+| Opțiunile `dependabot.yml` | https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference |
 | Roluri IAM | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html |
 | Chei temporare (STS) | https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html |
 | Rolul de execuție Lambda | https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html |
@@ -573,6 +575,19 @@ emailul: SSM Parameter Store (SecureString) ◄── citit de Terraform; nu st�
 - Dovada în log: „Download action repository 'actions/checkout@3d3c42e…'”. Acolo se vede și că `trivy-action` folosește la rândul lui alte acțiuni (`setup-trivy`, `actions/cache`), fixate tot pe SHA de autorii lui.
 - Tot aici: `-no-color` la toate cele 4 comenzi `init` (log fără coduri `^[[0m`) și scos `TRIVY_SHOW_SUPPRESSED` (nu avea efect la scanarea de configurări).
 - Dezavantaj: un SHA nu primește singur versiuni noi → de asta urmează Dependabot (9D-2).
+
+#### Dependabot (9D-2)
+
+- `.github/dependabot.yml`: o dată pe săptămână (luni, 08:00 ora României) GitHub verifică versiuni noi și deschide **un PR** cu actualizarea; PR-ul trece prin lint, test și plan ca oricare altul. Merge doar eu.
+- E citit **doar de pe `main`** → începe să lucreze după merge-ul PR-ului de etapă. Starea și erorile: Insights → Dependency graph → Dependabot.
+- Trei blocuri:
+  - `github-actions`: actualizează SHA-urile din workflow-uri; toate într-un singur PR (`groups` cu `patterns: ["*"]`).
+  - `terraform`: providerii din `envs/dev`, `envs/prod`, `modules/url-shortener`, `global`, `bootstrap`; `group-by: dependency-name` → un singur PR pentru aws în toate folderele (versiunile rămân la fel peste tot).
+  - `npm` în `app/`: minor + patch împreună; fiecare versiune majoră separat.
+- `cooldown`: o versiune nouă trebuie să aibă 7 zile (30 pentru majore la npm) → timp ca o versiune stricată sau compromisă să fie descoperită. Fără `cooldown`, implicit sunt 3 zile. `semver-major-days` merge doar unde Dependabot înțelege SemVer (npm da; Actions și Terraform doar `default-days`).
+- Documentația spune că Dependabot suportă Terraform până la 1.15.x (noi: 1.17.1, cod cu `>= 1.10`) → dacă apare o eroare, se vede în pagina de mai sus.
+- De confirmat la primul PR: dacă actualizează și comentariul `# v…` de lângă SHA și dacă `plan` reușește să intre în AWS (workflow-urile pornite de Dependabot au permisiuni restrânse).
+- După un PR care schimbă lock file-ul din `global` sau `bootstrap`: local, întâi `terraform init`, altfel Terraform spune că providerul instalat nu se potrivește cu lock file-ul.
 
 #### Ce rulează la fiecare push pe un PR
 

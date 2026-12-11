@@ -1,0 +1,51 @@
+# Local composite action: the setup steps shared by the plan and apply jobs.
+# Call it after actions/checkout (a local action lives in the checked-out repository).
+name: Terraform setup
+description: Build the Lambda bundle, install Terraform, get AWS credentials and run terraform init for one environment.
+
+inputs:
+  stack:
+    description: Environment folder under envs/ (dev or prod)
+    required: true
+  role-arn:
+    description: IAM role to assume through GitHub OIDC (plan or apply role)
+    required: true
+  aws-region:
+    description: AWS region of the stack
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: app/package-lock.json
+
+    - name: Build the Lambda bundle
+      shell: bash # composite run steps must name their shell
+      working-directory: app
+      run: |
+        npm ci
+        npm run typecheck
+        npm run build
+
+    - name: Set up Terraform
+      uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      with:
+        terraform_version: 1.17.1
+        terraform_wrapper: false
+
+    - name: Get AWS credentials
+      uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      with:
+        role-to-assume: ${{ inputs.role-arn }}
+        aws-region: ${{ inputs.aws-region }}
+
+    - name: terraform init
+      shell: bash
+      env:
+        STACK: ${{ inputs.stack }} # passed as an environment variable, not pasted into the script
+      run: terraform -chdir="envs/$STACK" init -input=false -no-color
