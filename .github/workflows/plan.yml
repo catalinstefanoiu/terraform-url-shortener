@@ -57,6 +57,16 @@ jobs:
       - name: TFLint (AWS rules)
         run: tflint --recursive --config "$(pwd)/.tflint-aws.hcl" --format compact
 
+      - name: Trivy (Terraform misconfigurations)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          version: v0.77.0
+          hide-progress: true
+          severity: MEDIUM,HIGH,CRITICAL
+          exit-code: "0"
+
   plan:
     name: plan (${{ matrix.stack }})
     needs: lint
